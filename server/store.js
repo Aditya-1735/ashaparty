@@ -48,7 +48,9 @@ export async function openStore(dataDir) {
   const events = new EventEmitter();
   const history = new Map();
   const chatWrites = new Map();
+  const deleting = new Set();
   const roomDir = room => join(root, room.id);
+  const active = room => Boolean(room && rooms.get(room.id) === room && !deleting.has(room.id));
 
   for (const entry of await readdir(root, { withFileTypes: true })) {
     if (!entry.isDirectory() || !isRoomId(entry.name)) continue;
@@ -87,6 +89,7 @@ export async function openStore(dataDir) {
   }
 
   function addMessage(room, kind, member, text) {
+    if (!active(room)) return Promise.reject(new Error('Room is unavailable'));
     const message = {
       id: randomUUID(), kind, memberId: member?.memberId ?? null,
       name: member?.name ?? 'System', text, at: Date.now(),
@@ -110,18 +113,24 @@ export async function openStore(dataDir) {
     rooms,
     events,
     roomDir,
+    active,
     chat: room => history.get(room.id) ?? [],
     system: (room, text) => addMessage(room, 'system', null, text),
     userMessage: (room, member, text) => addMessage(room, 'user', member, text),
     async remove(room) {
       clearTimeout(timers.get(room.id));
       timers.delete(room.id);
-      await writes.get(room.id)?.catch(() => {});
-      await chatWrites.get(room.id)?.catch(() => {});
-      await rm(roomDir(room), { recursive: true, force: true });
-      rooms.delete(room.id);
-      history.delete(room.id);
-      events.emit('removed', room);
+      deleting.add(room.id);
+      try {
+        await writes.get(room.id)?.catch(() => {});
+        await chatWrites.get(room.id)?.catch(() => {});
+        await rm(roomDir(room), { recursive: true, force: true });
+        rooms.delete(room.id);
+        history.delete(room.id);
+        events.emit('removed', room);
+      } finally {
+        deleting.delete(room.id);
+      }
     },
     /** @param {string} passwordHash */
     async create(passwordHash) {
@@ -146,6 +155,7 @@ export async function openStore(dataDir) {
     },
     save,
     schedule(room) {
+      if (!active(room)) return;
       clearTimeout(timers.get(room.id));
       const timer = setTimeout(() => {
         save(room).catch(() => console.error('Could not persist room changes'));

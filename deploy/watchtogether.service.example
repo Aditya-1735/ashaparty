@@ -1,0 +1,18 @@
+[Unit]
+Description=Watch Together
+After=network.target
+
+[Service]
+User=watch
+WorkingDirectory=/opt/watchtogether
+EnvironmentFile=/opt/watchtogether/.env
+ExecStart=/usr/bin/node server/index.js
+Restart=always
+KillMode=mixed
+TimeoutStopSec=30
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/watchtogether
+
+[Install]
+WantedBy=multi-user.target

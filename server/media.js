@@ -9,8 +9,9 @@ import { pausedPlayback } from './store.js';
 const profiles = new Set(['Baseline', 'Constrained Baseline', 'Main', 'High']);
 const textCodecs = new Set(['subrip', 'ass', 'ssa', 'mov_text', 'webvtt', 'text']);
 const imageCodecs = new Set(['hdmv_pgs_subtitle', 'dvd_subtitle']);
+const inputFormats = ['-protocol_whitelist', 'file', '-format_whitelist', 'mov,matroska,webm,avi'];
 
-function run(binary, args, { timeout, signal, capture = false, progress }) {
+export function runMediaProcess(binary, args, { timeout, signal, capture = false, progress }) {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
     const child = spawn(binary, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -92,8 +93,8 @@ export function createMedia(config, store, uploads) {
   const notify = (room, immediate = true) => store.events.emit('movie', room, immediate);
 
   async function probe(path, signal) {
-    const data = JSON.parse(await run(config.ffprobe, [
-      '-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', path,
+    const data = JSON.parse(await runMediaProcess(config.ffprobe, [
+      '-v', 'error', ...inputFormats, '-print_format', 'json', '-show_format', '-show_streams', path,
     ], { timeout: 60_000, signal, capture: true }));
     const video = data.streams.find(stream => stream.codec_type === 'video' && !stream.disposition?.attached_pic);
     const duration = Number(data.format.duration);
@@ -133,7 +134,7 @@ export function createMedia(config, store, uploads) {
       const selected = index === undefined ? preferred : audio.find(stream => stream.index === index);
       if (index !== undefined && !selected) throw new Error('The selected audio track is missing.');
       const timeout = Math.min(2_147_483_647, Math.max(1, Math.ceil(duration * 4000)));
-      const args = ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', source,
+      const args = ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', ...inputFormats, '-i', source,
         '-map', `0:${video.index}`, '-c:v', 'copy'];
       if (selected) {
         args.push('-map', `0:${selected.index}`);
@@ -142,7 +143,7 @@ export function createMedia(config, store, uploads) {
       } else args.push('-an');
       args.push('-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
         '-movflags', '+faststart', '-f', 'mp4', '-progress', 'pipe:1', temporary);
-      await run(config.ffmpeg, args, {
+      await runMediaProcess(config.ffmpeg, args, {
         timeout, signal,
         progress(us) {
           if (signal.aborted) return;
@@ -161,7 +162,7 @@ export function createMedia(config, store, uploads) {
         const id = randomBytes(16).toString('hex');
         const path = subPath(room, id);
         try {
-          await run(config.ffmpeg, ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', source,
+          await runMediaProcess(config.ffmpeg, ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', ...inputFormats, '-i', source,
             '-map', `0:${stream.index}`, '-c:s', 'webvtt', path], { signal, timeout });
           const lang = stream.tags?.language ?? '';
           subtitles.push({ id, label: stream.tags?.title || lang.toUpperCase() || `Track ${subtitles.length + 1}`, lang });
@@ -184,7 +185,9 @@ export function createMedia(config, store, uploads) {
       room.subtitles = subtitles;
       room.playback = pausedPlayback(Date.now(), room.playback.version + 1);
       await store.save(room);
-      await rm(source, { force: true });
+      await rm(source, { force: true }).catch(() => {
+        if (config.logLevel !== 'error') console.warn('Could not remove the processed source');
+      });
       if (signal.aborted) return;
       notify(room);
       try {
@@ -281,6 +284,14 @@ export function createMedia(config, store, uploads) {
     return { status: 'processing' };
   }
 
+  function remove(room, lastActive = Infinity) {
+    return uploads.exclusive(room, async () => {
+      if (!store.active(room) || room.lastActiveAt > lastActive) return;
+      await cancel(room);
+      if (room.lastActiveAt <= lastActive) await store.remove(room);
+    });
+  }
+
   return {
     moviePath, subPath, replace,
     restore() {
@@ -361,11 +372,17 @@ export function createMedia(config, store, uploads) {
         notify(room);
       });
     },
-    remove(room) {
-      return uploads.exclusive(room, async () => {
-        await cancel(room);
-        await store.remove(room);
-      });
+    remove,
+    async expireRooms(now = Date.now()) {
+      const cutoff = now - config.roomTtlMs;
+      for (const room of store.rooms.values()) {
+        if (room.lastActiveAt > cutoff || jobs.has(room.id)) continue;
+        try {
+          await remove(room, cutoff);
+        } catch (error) {
+          if (error.code !== 'room_busy' && error.code !== 'shutting_down') throw error;
+        }
+      }
     },
   };
 }

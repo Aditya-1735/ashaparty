@@ -20,7 +20,8 @@ export function readConfig(env = process.env) {
   const publicUrl = env.PUBLIC_URL || '';
   if (publicUrl) {
     const url = URL.parse(publicUrl);
-    if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+    if (!url || publicUrl !== publicUrl.trim() || !['http:', 'https:'].includes(url.protocol)
+      || url.username || url.password) {
       throw new Error('PUBLIC_URL must be an HTTP or HTTPS URL without credentials');
     }
   }
@@ -28,13 +29,17 @@ export function readConfig(env = process.env) {
   if (!['error', 'warn', 'info', 'debug'].includes(logLevel)) {
     throw new Error('LOG_LEVEL must be error, warn, info or debug');
   }
+  const cookieSecret = env.COOKIE_SECRET || '';
+  if (cookieSecret && Buffer.byteLength(cookieSecret) < 32) {
+    throw new Error('COOKIE_SECRET must be at least 32 bytes when set');
+  }
 
   return {
     port: integer('PORT', 3000, 0, 65535),
     host: nonempty('HOST', '0.0.0.0'),
     dataDir: resolve(nonempty('DATA_DIR', './data')),
     publicUrl,
-    cookieSecret: env.COOKIE_SECRET || '',
+    cookieSecret,
     maxUploadBytes: integer('MAX_UPLOAD_GB', 20, 1, 8_388_607) * 1024 ** 3,
     chunkBytes: integer('UPLOAD_CHUNK_MB', 16, 1, 32) * 1024 ** 2,
     maxMembers: integer('MAX_MEMBERS', 4, 1),

@@ -96,7 +96,7 @@ function showMovie(nextMovie, subtitles) {
       return new Option(text || `Track ${choice.index}`, String(choice.index));
     }));
   }
-  if (status === 'failed' && !uploading) node('retry-upload').hidden = !lastFile;
+  if (status === 'failed' && !uploading) node('retry-upload').hidden = false;
   if (ready) {
     node('retry-upload').hidden = true;
     showMessage(node('upload-progress'), '');
@@ -221,7 +221,10 @@ movieInput.addEventListener('change', () => {
   startUpload(movieInput.files[0]);
   movieInput.value = '';
 });
-node('retry-upload').addEventListener('click', () => startUpload(lastFile));
+node('retry-upload').addEventListener('click', () => {
+  if (lastFile) startUpload(lastFile);
+  else movieInput.click();
+});
 node('remove-movie').addEventListener('click', async () => {
   if (!window.confirm('Remove the movie and its subtitles from this room?')) return;
   try {

@@ -36,15 +36,21 @@ async function inspect(path) {
 
 export function createUploads(config, store) {
   const locked = new Set();
+  const pending = new Set();
+  let stopping = false;
   const dir = room => join(store.roomDir(room), 'uploads');
   const part = (room, upload = room.upload) => join(dir(room), `${upload.id}.part`);
 
   async function exclusive(room, action) {
+    if (stopping) throw new HttpError(503, 'shutting_down', 'The server is shutting down.');
     if (locked.has(room.id)) throw new HttpError(409, 'room_busy', 'A movie change is already in progress.');
     locked.add(room.id);
+    const operation = Promise.resolve().then(action);
+    pending.add(operation);
     try {
-      return await action();
+      return await operation;
     } finally {
+      pending.delete(operation);
       locked.delete(room.id);
     }
   }
@@ -52,6 +58,10 @@ export function createUploads(config, store) {
   return {
     part,
     exclusive,
+    async stop() {
+      stopping = true;
+      await Promise.allSettled([...pending]);
+    },
     async init(room, body, replace) {
       if (!hasFields(body, ['filename', 'sizeBytes']) || typeof body.filename !== 'string'
         || !Number.isSafeInteger(body.sizeBytes)) {
@@ -162,8 +172,11 @@ export function createUploads(config, store) {
         const room = store.rooms.get(entry.name);
         if (room && isProcessing(room)) continue;
         const uploadDir = dir({ id: entry.name });
-        if (!await inspect(uploadDir)) continue;
-        for (const file of await readdir(uploadDir, { withFileTypes: true })) {
+        const files = await readdir(uploadDir, { withFileTypes: true }).catch(error => {
+          if (error.code !== 'ENOENT') throw error;
+          return [];
+        });
+        for (const file of files) {
           if (!file.isFile() || !/^[a-f0-9]{32}\.part$/.test(file.name)) continue;
           if (locked.has(entry.name)) break;
           locked.add(entry.name);
@@ -171,7 +184,8 @@ export function createUploads(config, store) {
             const path = join(uploadDir, file.name);
             const info = await inspect(path);
             if (!info || (room && now - info.mtimeMs < staleAfter)) continue;
-            if (room?.upload && part(room) === path) {
+            if (room?.upload && part(room) === path
+              && ['uploading', 'awaiting_choice', 'processing'].includes(room.movie?.status)) {
               delete room.upload;
               room.movie = { ...room.movie, status: 'failed', error: 'Upload expired after 24 hours of inactivity.' };
               delete room.movie.uploadedBytes;

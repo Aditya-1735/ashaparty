@@ -64,8 +64,8 @@ export async function createAuth(config) {
 
       try {
         const member = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-        if (member.roomId === roomId && /^[a-f0-9]{32}$/.test(member.memberId)
-          && displayName(member.name) === member.name
+        if (member.roomId === roomId && typeof member.memberId === 'string' && /^[a-f0-9]{32}$/.test(member.memberId)
+          && typeof member.name === 'string' && displayName(member.name) === member.name
           && Number.isSafeInteger(member.exp) && member.exp > Date.now()) return member;
       } catch {
         return null;
@@ -84,11 +84,15 @@ const rateLimitOptions = {
 
 export function roomRateLimiters() {
   return {
-    create: rateLimit({ ...rateLimitOptions, windowMs: 3600_000 }),
+    create: rateLimit({
+      ...rateLimitOptions,
+      windowMs: 3600_000,
+      keyGenerator: req => ipKeyGenerator(req.ip, false),
+    }),
     join: rateLimit({
       ...rateLimitOptions,
       windowMs: 60_000,
-      keyGenerator: req => `${ipKeyGenerator(req.ip)}|${req.params.id}`,
+      keyGenerator: req => `${ipKeyGenerator(req.ip, false)}|${req.params.id}`,
     }),
   };
 }

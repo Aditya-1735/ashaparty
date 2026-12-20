@@ -40,6 +40,7 @@ export async function start(config = readConfig()) {
   const [store, auth] = await Promise.all([openStore(config.dataDir), createAuth(config)]);
   const uploads = createUploads(config, store);
   const media = createMedia(config, store, uploads);
+  await media.expireRooms();
   await uploads.cleanup();
   const app = createApp(config, store, auth, uploads, media);
   const server = createServer(app);
@@ -47,15 +48,25 @@ export async function start(config = readConfig()) {
   server.listen(config.port, config.host);
   await once(server, 'listening');
   media.restore();
+  let maintenance;
   const cleanup = setInterval(() => {
-    uploads.cleanup(Date.now(), media.isProcessing).catch(() => console.error('Could not clean up stale uploads'));
+    maintenance ??= (async () => {
+      await media.expireRooms();
+      await uploads.cleanup(Date.now(), media.isProcessing);
+    })().catch(() => console.error('Could not clean up expired room data')).finally(() => { maintenance = null; });
   }, 3600_000);
   cleanup.unref();
   let closing;
   server.shutdown = () => {
     closing ??= (async () => {
       clearInterval(cleanup);
-      await Promise.all([closeRealtime(), media.stop()]);
+      const forceClose = setTimeout(() => server.closeAllConnections(), 1000);
+      forceClose.unref();
+      try {
+        await Promise.all([closeRealtime(), media.stop(), uploads.stop(), maintenance]);
+      } finally {
+        clearTimeout(forceClose);
+      }
       await store.flush();
     })();
     return closing;

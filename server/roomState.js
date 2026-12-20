@@ -96,13 +96,13 @@ export function createRoomState(store, config, membersFor, broadcast) {
       if (command.position > movie.durationSec) return { ok: false, error: 'invalid_payload' };
       const now = Date.now();
       const next = applyCommand(room.playback, command, now);
+      room.lastActiveAt = now;
       if (next !== room.playback) {
         room.playback = next;
-        room.lastActiveAt = now;
         if (!next.hold) clearTimer(room);
         save(room, member.memberId, command.type);
         commandNotice(room, member, command);
-      }
+      } else store.schedule(room);
       return { ok: true, version: next.version };
     },
     report(room, member, buffering) {

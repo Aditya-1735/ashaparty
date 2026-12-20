@@ -38,6 +38,7 @@ export function bind(socket, event, validate, handle) {
   socket.on(event, async (...args) => {
     const ack = args.at(-1);
     if (typeof ack !== 'function') return;
+    if (!socket.data.canAct()) return ack({ ok: false, error: 'room_not_found' });
     if (args.length !== 2) return ack({ ok: false, error: 'invalid_payload' });
     const { value, error } = validate(args[0]);
     if (error) return ack({ ok: false, error });
@@ -107,7 +108,7 @@ export function attachRealtime(server, config, store, auth, media) {
     const id = credentials.roomId;
     const identity = auth.verify(socket.handshake.headers.cookie, id);
     if (!identity) return next(new Error('unauthorized'));
-    if (!store.rooms.has(id)) return next(new Error('room_not_found'));
+    if (!store.active(store.rooms.get(id))) return next(new Error('room_not_found'));
     const connected = rooms.get(id) ?? new Map();
     const reserved = pending.get(id) ?? new Map();
     const total = new Set([...connected.keys(), ...reserved.keys()]);
@@ -129,7 +130,8 @@ export function attachRealtime(server, config, store, auth, media) {
     release();
     socket.conn.off('close', release);
     const room = store.rooms.get(id);
-    if (!room || stopping) return socket.disconnect(true);
+    if (!store.active(room) || stopping) return socket.disconnect(true);
+    socket.data.canAct = () => !stopping && store.active(room);
     const members = membersFor(room);
     const prior = members.get(identity.memberId);
     const member = {
@@ -205,7 +207,7 @@ export function attachRealtime(server, config, store, auth, media) {
       if (members.get(member.memberId)?.socketId !== socket.id) return;
       members.delete(member.memberId);
       if (!members.size) rooms.delete(room.id);
-      if (stopping || !store.rooms.has(room.id)) return;
+      if (stopping || !store.active(room)) return;
       playback.recheck(room);
       presence(room);
       system(store, room, `${member.name} left`);

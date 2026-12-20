@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import express from 'express';
+import helmet from 'helmet';
 import { displayName, hasFields, isRoomId } from '../shared/protocol.js';
 import { checkPassword, hashPassword, roomRateLimiters } from './auth.js';
 
@@ -31,10 +32,32 @@ export function validateQuery(req, keys = []) {
   if (!hasFields(req.query, keys)) throw new HttpError(400, 'invalid_query', 'Invalid query parameters.');
 }
 
+function noBody(req, _res, next) {
+  if (req.headers['transfer-encoding'] || Number(req.headers['content-length'] ?? 0) !== 0) {
+    throw new HttpError(400, 'unexpected_body', 'This route does not accept a request body.');
+  }
+  next();
+}
+
 export function createApp(config, store, auth, uploads, media) {
   const app = express();
   app.disable('x-powered-by');
   if (config.trustProxy) app.set('trust proxy', 1);
+  app.use(helmet({
+    contentSecurityPolicy: {
+      useDefaults: false,
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'"],
+        imgSrc: ["'self'", 'data:'],
+        mediaSrc: ["'self'", 'blob:'],
+        connectSrc: ["'self'", 'ws:', 'wss:'],
+        frameAncestors: ["'none'"],
+      },
+    },
+    strictTransportSecurity: config.publicUrl.toLowerCase().startsWith('https:'),
+  }));
   const limits = { chunkBytes: config.chunkBytes, maxUploadBytes: config.maxUploadBytes };
   const limit = roomRateLimiters();
   const json = express.json({ limit: '8kb' });
@@ -51,7 +74,7 @@ export function createApp(config, store, auth, uploads, media) {
   }
   function lookup(id) {
     const room = store.rooms.get(id);
-    if (!room) throw new HttpError(404, 'room_not_found', 'Room not found.');
+    if (!store.active(room)) throw new HttpError(404, 'room_not_found', 'Room not found.');
     return room;
   }
   function requireMember(req, res, next) {
@@ -62,7 +85,7 @@ export function createApp(config, store, auth, uploads, media) {
     next();
   }
 
-  app.get('/healthz', (req, res) => {
+  app.get('/healthz', noBody, (req, res) => {
     validateQuery(req);
     res.json({ ok: true });
   });
@@ -93,7 +116,7 @@ export function createApp(config, store, auth, uploads, media) {
     const { memberId, cookie } = auth.issue(room.id, name);
     res.set('Set-Cookie', cookie).json({ memberId });
   });
-  api.get('/rooms/:id', requireId, requireMember, (req, res) => {
+  api.get('/rooms/:id', requireId, requireMember, noBody, (req, res) => {
     validateQuery(req);
     const { id, movie, subtitles } = res.locals.room;
     res.json({ id, movie, subtitles, limits });
@@ -102,7 +125,7 @@ export function createApp(config, store, auth, uploads, media) {
     validateQuery(req);
     res.status(201).json(await uploads.init(res.locals.room, req.body, media.replace));
   });
-  api.get('/rooms/:id/upload/:uploadId', requireId, requireMember, (req, res) => {
+  api.get('/rooms/:id/upload/:uploadId', requireId, requireMember, noBody, (req, res) => {
     validateQuery(req);
     res.json(uploads.status(res.locals.room, req.params.uploadId));
   });
@@ -111,7 +134,7 @@ export function createApp(config, store, auth, uploads, media) {
     const { offset, conflict } = await uploads.write(res.locals.room, req.params.uploadId, req);
     res.status(conflict ? 409 : 200).json({ offset });
   });
-  api.post('/rooms/:id/upload/:uploadId/complete', requireId, requireMember, async (req, res) => {
+  api.post('/rooms/:id/upload/:uploadId/complete', requireId, requireMember, noBody, async (req, res) => {
     validateQuery(req);
     res.status(202).json(await media.complete(res.locals.room, req.params.uploadId));
   });
@@ -123,18 +146,18 @@ export function createApp(config, store, auth, uploads, media) {
     validateQuery(req, ['label', 'lang']);
     res.status(201).json(await media.addSub(res.locals.room, req.query, req.body));
   });
-  api.delete('/rooms/:id/movie', requireId, requireMember, async (req, res) => {
+  api.delete('/rooms/:id/movie', requireId, requireMember, noBody, async (req, res) => {
     validateQuery(req);
     await media.clear(res.locals.room);
     res.status(204).end();
   });
-  api.delete('/rooms/:id', requireId, requireMember, async (req, res) => {
+  api.delete('/rooms/:id', requireId, requireMember, noBody, async (req, res) => {
     validateQuery(req);
     await media.remove(res.locals.room);
     res.status(204).end();
   });
 
-  app.get('/media/:id/movie.mp4', requireId, requireMember, (req, res) => {
+  app.get('/media/:id/movie.mp4', requireId, requireMember, noBody, (req, res) => {
     validateQuery(req, ['v']);
     if (typeof req.query.v !== 'string' || !/^\d+$/.test(req.query.v) || !Number.isSafeInteger(Number(req.query.v))) {
       throw new HttpError(400, 'invalid_query', 'The movie version must be an integer.');
@@ -147,7 +170,7 @@ export function createApp(config, store, auth, uploads, media) {
     res.set({ 'Content-Type': 'video/mp4', 'Cache-Control': 'private, max-age=3600', 'Accept-Ranges': 'bytes' });
     res.sendFile(media.moviePath(room), { cacheControl: false });
   });
-  app.get('/media/:id/subs/:subId.vtt', requireId, requireMember, (req, res) => {
+  app.get('/media/:id/subs/:subId.vtt', requireId, requireMember, noBody, (req, res) => {
     validateQuery(req);
     const room = res.locals.room;
     const subtitle = room.subtitles.find(item => item.id === req.params.subId);

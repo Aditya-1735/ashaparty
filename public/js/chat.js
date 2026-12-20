@@ -26,11 +26,10 @@ export function createChat(socket) {
     item.append(content);
     list.append(item);
     if (pinned) list.scrollTop = list.scrollHeight;
-    if (!historical && document.hidden) document.title = `(${++unread}) ${originalTitle}`;
+    if (!historical && !document.hasFocus()) document.title = `(${++unread}) ${originalTitle}`;
   }
 
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) return;
+  window.addEventListener('focus', () => {
     unread = 0;
     document.title = originalTitle;
   });
