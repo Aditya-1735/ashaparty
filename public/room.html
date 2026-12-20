@@ -93,6 +93,11 @@
             <p id="upload-progress" role="status" hidden></p>
             <button id="retry-upload" type="button" hidden>Retry</button>
             <form id="audio-form" hidden>
+              <div id="video-options" hidden>
+                <label>Video format<select id="video-mode"></select></label>
+                <div id="support"></div>
+                <p id="conversion-note" class="notice"></p>
+              </div>
               <label>Audio track <select id="audio-choice" required></select></label>
               <button>Continue</button>
             </form>
@@ -100,6 +105,7 @@
             <p id="local-warning" class="notice" role="alert" hidden></p>
             <button id="use-anyway" type="button" hidden>Use anyway</button>
           </section>
+          <p id="codec-warning" class="notice" role="status" hidden></p>
           <p id="bandwidth" class="notice" role="status" hidden></p>
           <p id="buffering" class="notice" role="status" hidden></p>
           <div id="player" class="player" hidden>

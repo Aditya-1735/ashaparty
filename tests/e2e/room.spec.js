@@ -524,3 +524,17 @@ test('ambient glow stays within two percentage points of dropped frames over 30 
   expect(on.share - off.share).toBeLessThanOrEqual(.02);
   expect(errors).toEqual([]);
 });
+test('codec choices reflect each connected browser', async ({ browser }) => {
+  const { a, b, roomId, cookie } = await browserRoom(browser, { blank: true });
+  for (const [page, supported] of [[a,true],[b,false]]) {
+    await page.addInitScript(value => {
+      Object.defineProperty(navigator, 'mediaCapabilities', { value: { decodingInfo: async () => ({ supported: value }) } });
+    }, supported);
+    await page.reload();
+    await connected(page);
+  }
+  await uploadFixture(app.url, roomId, cookie, await fixture(lifetime, 'hevc'));
+  await expect(a.locator('#support')).toContainText('You: supported', { timeout: 30000 });
+  await expect(a.locator('#support')).toContainText('Ria: not supported');
+  await expect(b.locator('#codec-warning')).toContainText('no support');
+});

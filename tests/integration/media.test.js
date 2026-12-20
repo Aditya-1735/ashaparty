@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createRoom, json } from '../helpers/http.js';
 import { fixture, probe, streamDigest, uploadFixture, waitForMovie } from '../helpers/media.js';
 import { testServer } from '../helpers/server.js';
+import { runMediaProcess } from '../../server/media.js';
 
 async function load(t, kind) {
-  const { url, config } = await testServer(t);
+  const { url, config } = await testServer(t, { VIDEO_ENCODER: 'libx264' });
   const { roomId, cookie } = await createRoom(url);
   const path = await fixture(t, kind);
   await uploadFixture(url, roomId, cookie, path);
@@ -71,14 +73,54 @@ test('multiple audio tracks wait for a valid choice and use that stream', async 
   assert.equal(await streamDigest(moviePath, audio[0].index), await streamDigest(path, audioIndex));
 });
 
-for (const kind of ['hevc', '10bit']) {
-  test(`${kind} is rejected with the local conversion command`, async t => {
-    const { wait } = await load(t, kind);
-    const { movie } = await wait('failed');
-    assert.match(movie.error, /cannot be played in a browser as it is/);
-    assert.match(movie.error, /ffmpeg -i INPUT -c:v libx264 -crf 18 -preset slow -pix_fmt yuv420p -c:a aac -b:a 192k -movflags \+faststart OUTPUT\.mp4/);
+for (const [kind, videoMode] of [['hevc','copy'],['hdr','copy'],['hevc','transcode'],['10bit','transcode']]) {
+  test(`${kind} offers valid formats and processes ${videoMode}`, async t => {
+    const { wait, api, cookie, path, moviePath } = await load(t, kind);
+    const { movie: { videoChoice } } = await wait('awaiting_choice');
+    assert.equal(videoChoice.hdr, kind === 'hdr');
+    assert.deepEqual(videoChoice.options, kind === '10bit' ? ['transcode'] : ['copy','transcode']);
+    const request = json({ videoMode });
+    request.headers.cookie = cookie;
+    assert.equal((await fetch(api + '/movie/process', request)).status, 202);
+    await wait('ready');
+    const [before] = await probe(path);
+    const [after, audio] = await probe(moviePath);
+    assert.equal(audio.codec_name, 'aac');
+    if (videoMode === 'copy') {
+      assert.equal(after.codec_tag_string, 'hvc1');
+      assert.equal(after.nb_read_frames, before.nb_read_frames);
+    } else {
+      assert.equal(after.codec_name, 'h264');
+      assert.equal(after.pix_fmt, 'yuv420p');
+      assert.ok(Math.abs(after.nb_read_frames - before.nb_read_frames) <= 1);
+    }
   });
 }
+
+test('cancelling a live video conversion removes temporary files and permits another upload', async t => {
+  const { wait, api, cookie, moviePath, roomId, url, path } = await load(t, '10bit');
+  await wait('awaiting_choice');
+  const request = json({ videoMode: 'transcode' });
+  request.headers.cookie = cookie;
+  assert.equal((await fetch(api + '/movie/process', request)).status, 202);
+  const temp = moviePath + '.tmp';
+  const deadline = Date.now() + 10000;
+  while (!(await stat(temp).catch(() => false)) && Date.now() < deadline) await delay(10);
+  assert.ok(await stat(temp));
+  assert.ok((await fetch(api + '/movie', { method: 'DELETE', headers: { cookie } })).ok);
+  await assert.rejects(stat(temp), { code: 'ENOENT' });
+  await uploadFixture(url, roomId, cookie, path);
+  await wait('awaiting_choice');
+});
+
+test('watchdog kills stub ffmpeg reporting frozen timestamps', async () => {
+  let advanced = false;
+  await assert.rejects(runMediaProcess(process.execPath, ['-e',
+    'setInterval(() => console.log("out_time_us=1"), 25)'], {
+    stallMs: 1200, progress() { advanced = true; },
+  }), /timed out/);
+  assert.ok(advanced);
+});
 
 test('embedded and uploaded SRT tracks are served as WebVTT', async t => {
   const { url, api, roomId, cookie, wait } = await load(t, 'srt');

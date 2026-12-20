@@ -2,16 +2,16 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { conversionCommand, hasFields } from '../shared/protocol.js';
+import { hasFields } from '../shared/protocol.js';
+import { classify, encoderInfo, encodeArgs, lowerPriority } from './codec.js';
 import { HttpError } from './http.js';
 import { pausedPlayback } from './store.js';
 
-const profiles = new Set(['Baseline', 'Constrained Baseline', 'Main', 'High']);
 const textCodecs = new Set(['subrip', 'ass', 'ssa', 'mov_text', 'webvtt', 'text']);
 const imageCodecs = new Set(['hdmv_pgs_subtitle', 'dvd_subtitle']);
 const inputFormats = ['-protocol_whitelist', 'file', '-format_whitelist', 'mov,matroska,webm,avi'];
 
-export function runMediaProcess(binary, args, { timeout, signal, capture = false, progress }) {
+export function runMediaProcess(binary, args, { timeout, signal, capture = false, progress, stallMs }) {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
     const child = spawn(binary, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -24,7 +24,9 @@ export function runMediaProcess(binary, args, { timeout, signal, capture = false
       child.kill('SIGKILL');
     };
     const abort = () => kill(signal.reason);
-    const timer = setTimeout(() => kill(new Error('Media processing timed out.')), timeout);
+    if (stallMs) lowerPriority(child.pid);
+    let latest = 0;
+    const timer = setTimeout(() => kill(new Error('Media processing timed out.')), stallMs ?? timeout);
     signal?.addEventListener('abort', abort, { once: true });
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
@@ -39,7 +41,11 @@ export function runMediaProcess(binary, args, { timeout, signal, capture = false
         incomplete = lines.pop().slice(-128);
         for (const line of lines) {
           const match = /^out_time_us=(\d+)\s*$/.exec(line);
-          if (match) progress(Number(match[1]));
+          if (match && Number(match[1]) > latest) {
+            latest = Number(match[1]);
+            if (stallMs) timer.refresh();
+            progress(latest);
+          }
         }
       }
     });
@@ -53,10 +59,6 @@ export function runMediaProcess(binary, args, { timeout, signal, capture = false
         || 'The media tool could not read this file.'));
     });
   });
-}
-
-function conversionMessage(video) {
-  return `This file's video (${video.codec_name}, ${video.profile}, ${video.pix_fmt}) cannot be played in a browser as it is. Convert it on your computer with: ${conversionCommand} then upload OUTPUT.mp4.`;
 }
 
 function subtitleContent(buffer) {
@@ -111,17 +113,19 @@ export function createMedia(config, store, uploads) {
     try {
       const { video, audio, duration, streams } = await probe(source, signal);
       signal.throwIfAborted();
-      if (video.codec_name !== 'h264' || video.pix_fmt !== 'yuv420p'
-        || !profiles.has(video.profile) || Number(video.bits_per_raw_sample || 8) !== 8) {
-        throw new Error(conversionMessage(video));
-      }
+      const codec = classify(video);
+      const hdr = ['smpte2084', 'arib-std-b67'].includes(video.color_transfer);
+      const options = ['hevc','vp9','av1'].includes(codec) ? ['copy','transcode'] : ['transcode'];
+      const info = codec === 'h264_8bit' ? null : await encoderInfo(config, runMediaProcess, signal);
+      const mode = room.upload.videoMode;
       const index = room.upload.audioIndex;
       const preferred = audio.find(stream => stream.disposition?.default) ?? audio[0];
-      if (audio.length > 1 && index === undefined) {
+      if ((audio.length > 1 && index === undefined) || (info && !options.includes(mode))) {
         room.movie = {
           kind: 'server', status: 'awaiting_choice', version: room.movie.version, originalName: name,
           sizeBytes: room.upload.sizeBytes, durationSec: duration,
-          audioChoices: [preferred, ...audio.filter(stream => stream !== preferred)].map(stream => ({
+          ...(info && { videoChoice: { class: codec, hdr, options, toneMap: info.zscale } }),
+          audioChoices: [preferred, ...audio.filter(stream => stream !== preferred)].filter(Boolean).map(stream => ({
             index: stream.index, language: stream.tags?.language ?? '', title: stream.tags?.title ?? '',
             codec: stream.codec_name, channels: stream.channels ?? 0,
           })),
@@ -135,7 +139,10 @@ export function createMedia(config, store, uploads) {
       if (index !== undefined && !selected) throw new Error('The selected audio track is missing.');
       const timeout = Math.min(2_147_483_647, Math.max(1, Math.ceil(duration * 4000)));
       const args = ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', ...inputFormats, '-i', source,
-        '-map', `0:${video.index}`, '-c:v', 'copy'];
+        '-map', `0:${video.index}`];
+      const convert = mode === 'transcode';
+      const encode = encoder => convert ? encodeArgs({ ...info, encoder }, hdr, config.transcodePreset)
+        : ['-c:v', 'copy', ...(codec === 'hevc' ? ['-tag:v','hvc1'] : [])];
       if (selected) {
         args.push('-map', `0:${selected.index}`);
         if (selected.codec_name === 'aac') args.push('-c:a', 'copy');
@@ -143,8 +150,8 @@ export function createMedia(config, store, uploads) {
       } else args.push('-an');
       args.push('-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
         '-movflags', '+faststart', '-f', 'mp4', '-progress', 'pipe:1', temporary);
-      await runMediaProcess(config.ffmpeg, args, {
-        timeout, signal,
+      const run = encoder => runMediaProcess(config.ffmpeg, [...args.slice(0, -1), ...encode(encoder), temporary], {
+        timeout, signal, stallMs: convert ? 600000 : undefined,
         progress(us) {
           if (signal.aborted) return;
           room.movie.progress = Math.min(1, us / (duration * 1e6));
@@ -152,6 +159,12 @@ export function createMedia(config, store, uploads) {
         },
       });
 
+      try {
+        await run(info?.encoder);
+      } catch (error) {
+        if (signal.aborted || !convert || info.encoder === 'libx264' || error.message.includes('timed out')) throw error;
+        await run('libx264');
+      }
       const result = await probe(temporary, signal);
       const poster = join(store.roomDir(room), 'poster.jpg');
       let hasPoster = false;
@@ -327,14 +340,20 @@ export function createMedia(config, store, uploads) {
     process(room, body) {
       return uploads.exclusive(room, async () => {
         if (room.movie?.status !== 'awaiting_choice') {
-          throw new HttpError(409, 'not_awaiting_choice', 'The movie is not waiting for an audio selection.');
+          throw new HttpError(409, 'not_awaiting_choice', 'The movie is not waiting for a selection.');
         }
-        if (!hasFields(body, ['audioIndex']) || !Number.isSafeInteger(body.audioIndex)
-          || !room.movie.audioChoices.some(choice => choice.index === body.audioIndex)) {
+        const { audioChoices, videoChoice } = room.movie;
+        const keys = videoChoice ? ['videoMode'] : [];
+        if (audioChoices.length > 1 || body?.audioIndex !== undefined) keys.push('audioIndex');
+        if (!hasFields(body, keys) || (videoChoice && !videoChoice.options.includes(body.videoMode))) {
+          throw new HttpError(400, 'invalid_choice', 'Choose an available format.');
+        }
+        if (keys.includes('audioIndex') && !audioChoices.some(choice => choice.index === body.audioIndex)) {
           throw new HttpError(400, 'invalid_audio', 'Choose an audio track from the list.');
         }
         await cancel(room);
         room.upload.audioIndex = body.audioIndex;
+        room.upload.videoMode = body.videoMode;
         return queueProcessing(room);
       });
     },

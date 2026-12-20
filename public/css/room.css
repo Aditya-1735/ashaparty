@@ -64,6 +64,8 @@ dialog button { width: 100%; }
 [data-state=uploading] #steps span:first-child, [data-state=processing] #steps span:nth-child(2), small { color: var(--accent); }
 progress { height: .7rem; margin: 1rem 0; accent-color: var(--accent); }
 #movie-panel[data-state=failed] #movie-note, .room-page .error { color: var(--danger); }
+#support, #conversion-note { font-size: .88rem; margin: .7rem 0; }
+#codec-warning { margin-top: .6rem; }
 #movie-panel #audio-form { width: min(100%, 26rem); text-align: left; }
 #showing { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.2rem; flex-wrap: wrap; overflow-wrap: anywhere; }
 #showing h2 { margin: .2rem 0 0; }

@@ -26,6 +26,10 @@ export function readConfig(env = process.env) {
     }
   }
   const logLevel = env.LOG_LEVEL ?? 'info';
+  const videoEncoder = env.VIDEO_ENCODER ?? 'auto';
+  const transcodePreset = env.TRANSCODE_PRESET ?? 'veryfast';
+  if (!['auto','libx264','h264_nvenc','h264_qsv','h264_amf'].includes(videoEncoder)) throw new Error('Invalid VIDEO_ENCODER');
+  if (!['ultrafast','superfast','veryfast','faster','fast','medium','slow','slower','veryslow','placebo'].includes(transcodePreset)) throw new Error('Invalid TRANSCODE_PRESET');
   if (!['error', 'warn', 'info', 'debug'].includes(logLevel)) {
     throw new Error('LOG_LEVEL must be error, warn, info or debug');
   }
@@ -40,6 +44,7 @@ export function readConfig(env = process.env) {
 
   return {
     appName,
+    videoEncoder, transcodePreset,
     port: integer('PORT', 3000, 0, 65535),
     host: nonempty('HOST', '0.0.0.0'),
     dataDir: resolve(nonempty('DATA_DIR', './data')),

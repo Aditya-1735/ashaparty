@@ -4,6 +4,7 @@ export const events = Object.freeze({
   playerCommand: 'player:command',
   playerBuffering: 'player:buffering',
   memberFile: 'member:file',
+  memberCaps: 'member:caps',
   movieSetLocal: 'movie:setLocal',
   chatSend: 'chat:send',
   roomInit: 'room:init',

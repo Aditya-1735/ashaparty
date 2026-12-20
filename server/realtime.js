@@ -167,6 +167,15 @@ export function attachRealtime(server, config, store, auth, media) {
 
     const allowChat = slidingLimit(5, 3000);
     const allowCommand = slidingLimit(10, 1000);
+    const capsKeys = ['h264_10bit', 'hevc', 'vp9', 'av1'];
+    bind(socket, events.memberCaps, value => hasFields(value, capsKeys)
+      && Object.values(value).every(item => item === null || typeof item === 'boolean')
+      ? { value } : { error: 'invalid_payload' }, caps => {
+      if (member.caps) return { ok: false, error: 'already_reported' };
+      member.caps = caps;
+      presence(room);
+      return { ok: true };
+    });
     bind(socket, events.chatSend, chatText, async text => {
       if (!allowChat()) return { ok: false, error: 'rate_limited' };
       activity(room);

@@ -26,8 +26,9 @@ export async function fixture(t, kind = 'aac') {
     input.push('-f', 'srt', '-i', subs);
     options.push('-map', '2:s', '-c:s', 'srt', '-metadata:s:s:0', 'language=eng');
   }
-  if (kind === 'hevc') options.push('-c:v', 'libx265', '-x265-params', 'pools=2:frame-threads=2');
+  if (['hevc','hdr'].includes(kind)) options.push('-c:v', 'libx265', '-x265-params', 'pools=2:frame-threads=2');
   else options.push('-c:v', 'libx264');
+  if (kind === 'hdr') options[options.length - 1] += ':transfer=16:colormatrix=9:colorprim=9';
   if (kind === 'large') {
     options.push('-b:v', '20M', '-minrate', '20M', '-maxrate', '20M', '-bufsize', '20M',
       '-x264-params', 'nal-hrd=cbr:filler=1');
@@ -36,7 +37,7 @@ export async function fixture(t, kind = 'aac') {
   await exec(process.env.FFMPEG_PATH || 'ffmpeg', [
     '-nostdin', '-hide_banner', '-loglevel', 'error', '-filter_threads', '2', '-y',
     ...input, ...options, '-threads:v', '2', '-preset', 'ultrafast', '-pix_fmt', pixelFormat,
-    '-c:a', kind === 'ac3' ? 'ac3' : 'aac', '-t', '30',
+    '-c:a', kind === 'ac3' ? 'ac3' : 'aac', '-t', ['hevc','hdr','10bit'].includes(kind) ? '4' : '30',
     ...(mkv ? [] : ['-movflags', '-faststart']), path,
   ], { timeout: 90_000 });
   return path;

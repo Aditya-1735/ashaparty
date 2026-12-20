@@ -79,6 +79,9 @@ Before accepting a VPS deployment, upload a movie of at least 2 GB from the host
 
 ## Decisions
 
+- Browser codec reports are hints for representative 1080p MP4 profiles. They stay in memory for the connection. Choosing original video copies the compressed stream. H.264 conversion is lossy and can take hours. On a small VM prefer preparing the movie on your PC.
+- `VIDEO_ENCODER=auto` tests NVENC, Quick Sync and AMF with one second of video and falls back to libx264. Set `libx264`, `h264_nvenc`, `h264_qsv` or `h264_amf` to choose an encoder. CPU conversion uses CRF 20 and `TRANSCODE_PRESET=veryfast`. Stalled conversions stop after ten minutes without progress.
+
 - With one trusted proxy, a rewritten WebSocket host is accepted only when the forwarded host and browser origin match the configured public URL.
 
 - The start page and screening room use Latin variable faces from Fontsource Fraunces 5.3.2 and Manrope 5.3.2. Both fonts and their licences ship in `public/fonts`. Set `APP_NAME` to change the wordmark and browser titles.
@@ -99,7 +102,7 @@ Before accepting a VPS deployment, upload a movie of at least 2 GB from the host
 - HTTPS access from a second Tailscale device and from a shared node has not been verified. The proxy rate-limit tests use forwarded addresses locally.
 
 - One movie per room. The creator can restrict playback and movie changes to their original browser session. Older rooms keep shared controls. Losing the host cookie in a locked room requires creating another room.
-- Supported uploads are MP4, MOV, MKV, WebM, and AVI with compatible H.264 video. The server copies the video and converts the selected audio to AAC when needed. For unsupported video it provides a local conversion command.
+- MP4, MOV, MKV, WebM and AVI uploads retain compatible H.264. For HEVC, AV1 and VP9 you can keep the video or convert it. Other formats including 10-bit H.264 require conversion. HDR conversion needs zscale for tone mapping. Audio is converted to AAC when needed. Browser support varies by hardware and file.
 - Local-copy mode requires selecting a file after each page reload. Size and duration help identify a mismatch. Each viewer needs a copy their browser can play.
 - Press F for fullscreen, C for chat, M for mute and Space or K to play or pause. Arrow keys seek five seconds and J or L seek ten. Volume and subtitles are local preferences. On devices limited to native video fullscreen, chat stays on the room page.
 - Allow at least 2.2 times the movie size in free disk space. Each viewer needs about 1.3 times the media bitrate in downstream bandwidth. The server sends one stream per viewer.

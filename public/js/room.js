@@ -6,6 +6,7 @@ import { createControls } from './controls.js';
 import { createLocalCopy } from './localcopy.js';
 import { createPlayer } from './player.js';
 import { stage } from './stage.js';
+import { capabilities } from './caps.js';
 import { clearUpload, uploadFile } from './upload.js';
 
 const id = location.pathname.split('/')[2]?.toUpperCase();
@@ -119,6 +120,22 @@ function updateMembers(nextMembers) {
     }
     return item;
   }));
+  const codec = movie?.videoChoice?.class ?? movie?.videoCodec;
+  const unsupported = m => m.caps?.[codec] === false;
+  if (movie?.videoChoice) {
+    node('support').replaceChildren(...members.map(m => {
+      const line = document.createElement('div');
+      const state = m.caps?.[codec];
+      line.textContent = (viewerId === m.memberId ? 'You' : m.name) + ': '
+        + (state == null ? 'unknown' : state ? 'supported' : 'not supported');
+      return line;
+    }));
+  }
+  const warning = movie?.videoChoice && members.some(unsupported)
+    ? 'At least one viewer reports no support for this format. Choose H.264 for compatibility.'
+    : movie?.status === 'ready' && members.some(m => viewerId === m.memberId && unsupported(m))
+      ? 'Your browser reports no support for this video. Ask the host for H.264.' : '';
+  showMessage(node('codec-warning'), warning);
   updateHold();
 }
 
@@ -168,6 +185,16 @@ function showMovie(nextMovie, subtitles) {
   if (showProgress) movieProgress.value = status === 'uploading' ? movie.uploadedBytes / movie.sizeBytes : movie.progress;
   if (status === 'awaiting_choice') {
     const select = node('audio-choice');
+    select.parentElement.hidden = select.disabled = movie.audioChoices.length < 2;
+    const choice = movie.videoChoice;
+    node('video-options').hidden = !choice;
+    if (choice) {
+      node('movie-note').textContent = 'Source · ' + choice.class.toUpperCase() + (choice.hdr ? ' HDR' : '');
+      node('video-mode').replaceChildren(...choice.options.map(mode => new Option(
+        mode === 'copy' ? 'Keep original video' : 'Convert to H.264', mode)));
+      node('conversion-note').textContent = 'Conversion re-encodes the video and may take hours on a small cloud VM. Prefer your home PC.'
+        + (choice.hdr && !choice.toneMap ? ' HDR colours may look washed out without tone mapping.' : '');
+    }
     select.replaceChildren(...movie.audioChoices.map(choice => {
       const text = [choice.title, choice.language, choice.codec, choice.channels ? `${choice.channels} ch` : '']
         .filter(Boolean).join(' · ');
@@ -228,6 +255,10 @@ async function enter() {
     },
   });
   socket.on('connect', () => {
+    const active = socket;
+    capabilities().then(caps => {
+      if (active.connected) active.emit(events.memberCaps, caps, () => {});
+    });
     node('connection').classList.remove('offline');
     showMessage(node('connection'), 'Connected');
   });
@@ -345,7 +376,10 @@ audioForm.addEventListener('submit', async event => {
   button.disabled = true;
   alert('');
   try {
-    await postJson(`${api}/movie/process`, { audioIndex: Number(node('audio-choice').value) });
+    const selection = {};
+    if (movie.audioChoices.length > 1) selection.audioIndex = Number(node('audio-choice').value);
+    if (movie.videoChoice) selection.videoMode = node('video-mode').value;
+    await postJson(`${api}/movie/process`, selection);
   } catch (error) {
     alert(error.message);
   } finally {
