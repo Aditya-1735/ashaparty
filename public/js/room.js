@@ -1,41 +1,281 @@
-import { isRoomId } from '/shared/protocol.js';
+import { events, isRoomId } from '/shared/protocol.js';
 import { postJson, request, roomForm, showMessage } from './api.js';
+import { createChat } from './chat.js';
+import { createClock } from './clock.js';
+import { createPlayer } from './player.js';
+import { clearUpload, uploadFile } from './upload.js';
 
 const id = location.pathname.split('/')[2]?.toUpperCase();
-const joinForm = document.querySelector('#join');
-const room = document.querySelector('#room');
-const error = document.querySelector('#room-error');
-const inviteResult = document.querySelector('#invite-result');
+const api = `/api/rooms/${id}`;
+const node = id => document.getElementById(id);
+const joinForm = node('join');
+const debug = new URLSearchParams(location.search).get('debug') === '1';
+const video = node('video');
+const moviePanel = node('movie-panel');
+const movieProgress = node('movie-progress');
+const audioForm = node('audio-form');
+const subtitleForm = node('subtitle-form');
+const movieInput = node('movie-file');
+const alert = message => showMessage(node('action-error'), message);
 
-async function enter() {
-  await request(`/api/rooms/${id}`);
-  joinForm.hidden = true;
-  room.hidden = false;
+let socket;
+let player;
+let limits;
+let movie;
+let members = [];
+let currentPlayback;
+let currentTracks = '';
+let lastFile;
+let uploading = false;
+let diagnostics = debug;
+
+if (debug) window.__wt = { drift: [], authState: null, rttMs: 0 };
+
+function updateHold() {
+  const names = members.filter(member => member.buffering).map(member => member.name);
+  showMessage(node('buffering'), currentPlayback?.hold ? `Waiting for ${names.join(', ') || 'the other viewers'}…` : '');
 }
 
+function updateMembers(nextMembers) {
+  members = nextMembers;
+  node('members').replaceChildren(...members.map(member => {
+    const item = document.createElement('li');
+    const loading = member.buffering ? ' · loading' : '';
+    const missing = movie?.kind === 'local' && !member.hasFile ? ' · no file' : '';
+    item.textContent = `${member.name}${loading}${missing} · ${member.rttMs} ms`;
+    return item;
+  }));
+  updateHold();
+}
+
+function showTracks(subtitles) {
+  const signature = subtitles.map(subtitle => subtitle.id).join(',');
+  if (signature === currentTracks) return;
+  currentTracks = signature;
+  for (const track of video.querySelectorAll('track')) track.remove();
+  for (const subtitle of subtitles) {
+    const track = document.createElement('track');
+    track.kind = 'subtitles';
+    track.label = subtitle.label;
+    track.srclang = subtitle.lang || 'und';
+    track.src = `/media/${id}/subs/${subtitle.id}.vtt`;
+    video.append(track);
+  }
+}
+
+function showMovie(nextMovie, subtitles) {
+  movie = nextMovie;
+  const status = movie?.status;
+  const ready = status === 'ready';
+  const showProgress = status === 'uploading' || status === 'processing';
+  node('movie-title').textContent = movie?.originalName ?? 'No movie';
+  node('add-subtitles').hidden = !ready;
+  node('remove-movie').hidden = !movie;
+  movieProgress.hidden = !showProgress;
+  audioForm.hidden = status !== 'awaiting_choice';
+  const notes = {
+    uploading: 'Uploading movie…',
+    awaiting_choice: 'Choose the audio track everyone will hear.',
+    processing: 'Preparing movie…',
+    failed: movie?.error,
+  };
+  showMessage(node('movie-note'), status ? notes[status] ?? '' : 'Upload a movie to get started.');
+  moviePanel.hidden = ready;
+  node('player').hidden = !ready;
+  if (showProgress) movieProgress.value = status === 'uploading' ? movie.uploadedBytes / movie.sizeBytes : movie.progress;
+  if (status === 'awaiting_choice') {
+    const select = node('audio-choice');
+    select.replaceChildren(...movie.audioChoices.map(choice => {
+      const text = [choice.title, choice.language, choice.codec, choice.channels ? `${choice.channels} ch` : '']
+        .filter(Boolean).join(' · ');
+      return new Option(text || `Track ${choice.index}`, String(choice.index));
+    }));
+  }
+  if (status === 'failed' && !uploading) node('retry-upload').hidden = !lastFile;
+  if (ready) {
+    node('retry-upload').hidden = true;
+    showMessage(node('upload-progress'), '');
+  }
+  if (!ready) subtitleForm.hidden = true;
+  showMessage(node('bandwidth'), movie?.bitrateKbps > 25_000
+    ? `High bitrate. Each viewer needs about ${Math.ceil(movie.bitrateKbps * 1.3 / 1000)} Mbps to avoid stalls.` : '');
+  player.setSource(movie, ready && movie.kind === 'server' ? `/media/${id}/movie.mp4?v=${movie.version}` : null);
+  showTracks(subtitles);
+  updateMembers(members);
+}
+
+function sample({ drift, authState, rate, readyState, offset, rttMs }) {
+  currentPlayback = authState;
+  updateHold();
+  if (debug) {
+    window.__wt.drift.push(drift);
+    Object.assign(window.__wt, { authState, rttMs });
+  }
+  if (diagnostics) {
+    node('diagnostics').textContent = [
+      `RTT ${rttMs} ms`, `Clock offset ${offset.toFixed(1)} ms`, `Drift ${drift.toFixed(3)} s`,
+      `Rate ${rate.toFixed(3)} · readyState ${readyState}`,
+      `Version ${authState?.version ?? '—'} · hold ${authState?.hold ?? 'none'}`,
+    ].join('\n');
+  }
+}
+
+async function enter() {
+  const details = await request(api);
+  limits = details.limits;
+  joinForm.hidden = true;
+  node('room').hidden = false;
+  node('connection').hidden = false;
+  if (socket) return;
+
+  socket = window.io({ autoConnect: false, transports: ['websocket'], auth: { roomId: id } });
+  const clock = createClock(socket);
+  const chat = createChat(socket);
+  player = createPlayer({
+    socket, clock, video, gate: node('join-gate'), join: node('join-movie'), onError: alert, onSample: sample,
+  });
+  socket.on('connect', () => showMessage(node('connection'), 'Connected'));
+  socket.on('disconnect', () => showMessage(node('connection'), 'Reconnecting…'));
+  socket.on('connect_error', error => {
+    if (error.message === 'room_full') alert('This room is full.');
+    if (error.message === 'unauthorized') {
+      node('room').hidden = true;
+      node('connection').hidden = true;
+      joinForm.hidden = false;
+      socket = null;
+    }
+    if (error.message === 'room_not_found') alert('Room not found.');
+  });
+  socket.on(events.sessionReplaced, () => {
+    socket.disconnect();
+    showMessage(node('connection'), 'Session replaced');
+    alert('This room was opened in another tab.');
+  });
+  socket.on(events.roomDeleted, () => location.assign('/'));
+  socket.on(events.roomInit, data => {
+    clock.seed(data.serverNow);
+    chat.history(data.chat);
+    currentPlayback = data.playback;
+    showMovie(data.movie, data.subtitles);
+    updateMembers(data.members);
+    player.init(data.playback);
+  });
+  socket.on(events.memberUpdate, ({ members }) => updateMembers(members));
+  socket.on(events.movieStatus, ({ movie, subtitles }) => showMovie(movie, subtitles));
+  socket.on(events.playerState, state => {
+    currentPlayback = state;
+    updateHold();
+    player.apply(state);
+  });
+  node('diagnostics').hidden = !diagnostics;
+  showMovie(details.movie, details.subtitles);
+  socket.connect();
+}
+
+async function startUpload(file) {
+  if (!file || uploading) return;
+  lastFile = file;
+  uploading = true;
+  node('upload-movie').disabled = true;
+  node('retry-upload').hidden = true;
+  alert('');
+  const number = value => (value / 1024 ** 2).toFixed(1);
+  try {
+    if (file.size > limits.maxUploadBytes) throw new Error('The movie exceeds the upload size limit.');
+    const uploadId = await uploadFile({
+      roomId: id, file, chunkBytes: limits.chunkBytes,
+      onProgress({ bytes, sizeBytes, percent, bytesPerSecond, secondsRemaining }) {
+        const time = secondsRemaining === null ? '' : ` · ${Math.ceil(secondsRemaining)} s remaining`;
+        showMessage(node('upload-progress'),
+          `${number(bytes)} / ${number(sizeBytes)} MiB · ${percent.toFixed(1)}% · ${number(bytesPerSecond)} MiB/s${time}`);
+      },
+    });
+    await request(`${api}/upload/${uploadId}/complete`, { method: 'POST' });
+    clearUpload(id);
+  } catch (error) {
+    alert(error.message);
+    moviePanel.hidden = false;
+    node('retry-upload').hidden = false;
+  } finally {
+    uploading = false;
+    node('upload-movie').disabled = false;
+  }
+}
+
+node('upload-movie').addEventListener('click', () => movieInput.click());
+movieInput.addEventListener('change', () => {
+  startUpload(movieInput.files[0]);
+  movieInput.value = '';
+});
+node('retry-upload').addEventListener('click', () => startUpload(lastFile));
+node('remove-movie').addEventListener('click', async () => {
+  if (!window.confirm('Remove the movie and its subtitles from this room?')) return;
+  try {
+    await request(`${api}/movie`, { method: 'DELETE' });
+  } catch (error) {
+    alert(error.message);
+  }
+});
+audioForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const button = audioForm.querySelector('button');
+  button.disabled = true;
+  alert('');
+  try {
+    await postJson(`${api}/movie/process`, { audioIndex: Number(node('audio-choice').value) });
+  } catch (error) {
+    alert(error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+node('add-subtitles').addEventListener('click', () => { subtitleForm.hidden = !subtitleForm.hidden; });
+subtitleForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const { file, label, lang } = Object.fromEntries(new FormData(subtitleForm));
+  const query = new URLSearchParams({ label, lang });
+  alert('');
+  try {
+    await request(`${api}/subtitles?${query}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
+    });
+    subtitleForm.reset();
+    subtitleForm.hidden = true;
+  } catch (error) {
+    alert(error.message);
+  }
+});
+node('copy-invite').addEventListener('click', async () => {
+  const invite = new URL(`/room/${id}`, location.origin).href;
+  try {
+    await navigator.clipboard.writeText(invite);
+    showMessage(node('invite-result'), 'Invite link copied.');
+  } catch {
+    showMessage(node('invite-result'), invite);
+  }
+});
+document.addEventListener('keydown', event => {
+  if (event.key.toLowerCase() === 'd' && !event.repeat
+    && !event.ctrlKey && !event.metaKey && !event.altKey
+    && !event.target.closest?.('input, textarea, select, [contenteditable]')) {
+    diagnostics = !diagnostics;
+    node('diagnostics').hidden = !diagnostics;
+  }
+});
+
 if (isRoomId(id)) {
-  document.querySelector('#room-code').textContent = id;
+  node('room-code').textContent = id;
   roomForm(joinForm, async ({ name, password }) => {
-    await postJson(`/api/rooms/${id}/join`, { name, password });
+    await postJson(`${api}/join`, { name, password });
     joinForm.reset();
     await enter();
   });
   try {
     await enter();
-  } catch (failure) {
-    if (failure.status === 401) joinForm.hidden = false;
-    else showMessage(error, failure.message);
+  } catch (error) {
+    if (error.status === 401) joinForm.hidden = false;
+    else showMessage(node('room-error'), error.message);
   }
 } else {
-  showMessage(error, 'Room not found.');
+  showMessage(node('room-error'), 'Room not found.');
 }
-
-document.querySelector('#copy-invite').addEventListener('click', async () => {
-  const invite = new URL(`/room/${id}`, location.origin).href;
-  try {
-    await navigator.clipboard.writeText(invite);
-    showMessage(inviteResult, 'Invite link copied.');
-  } catch {
-    showMessage(inviteResult, invite);
-  }
-});

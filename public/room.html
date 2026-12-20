@@ -5,12 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Watch Together Room</title>
   <link rel="stylesheet" href="/css/app.css">
+  <script defer src="/socket.io/socket.io.js"></script>
   <script type="module" src="/js/room.js"></script>
 </head>
 <body>
-  <main>
+  <main class="room-page">
     <a href="/">Watch Together</a>
-    <h1>Room <span id="room-code"></span></h1>
+    <header class="room-top">
+      <h1>Room <span id="room-code"></span></h1>
+      <span id="connection" class="chip" role="status" hidden>Reconnecting…</span>
+    </header>
     <p id="room-error" class="error" role="alert" hidden></p>
     <form id="join" hidden>
       <h2>Join room</h2>
@@ -20,8 +24,61 @@
       <p class="error" role="alert" hidden></p>
     </form>
     <section id="room" hidden>
-      <button id="copy-invite" type="button">Copy invite link</button>
+      <div class="actions">
+        <button id="copy-invite" type="button">Copy invite link</button>
+        <button id="upload-movie" type="button">Upload movie</button>
+        <button id="add-subtitles" type="button" hidden>Add subtitles</button>
+        <button id="remove-movie" type="button" hidden>Remove movie</button>
+        <input id="movie-file" type="file" accept="video/*,.mkv,.avi,.mov,.mp4,.webm" hidden>
+      </div>
       <p id="invite-result" role="status" hidden></p>
+      <p id="action-error" class="error" role="alert" hidden></p>
+      <form id="subtitle-form" hidden>
+        <label>Subtitle file <input name="file" type="file" accept=".vtt,.srt" required></label>
+        <label>Label <input name="label" maxlength="80" required></label>
+        <label>Language <input name="lang" value="en" maxlength="35" required></label>
+        <button>Add track</button>
+      </form>
+      <div class="room-layout">
+        <div class="movie-column">
+          <section id="movie-panel" class="panel">
+            <h2 id="movie-title">No movie</h2>
+            <p id="movie-note" role="status">Upload a movie to get started.</p>
+            <progress id="movie-progress" max="1" value="0" aria-label="Movie progress" hidden></progress>
+            <p id="upload-progress" role="status" hidden></p>
+            <button id="retry-upload" type="button" hidden>Retry</button>
+            <form id="audio-form" hidden>
+              <label>Audio track <select id="audio-choice" required></select></label>
+              <button>Continue</button>
+            </form>
+          </section>
+          <p id="bandwidth" class="notice" role="status" hidden></p>
+          <p id="buffering" class="notice" role="status" hidden></p>
+          <div id="player" class="player" hidden>
+            <video id="video" controls preload="auto" playsinline></video>
+            <div id="join-gate" class="join-gate" hidden>
+              <button id="join-movie" type="button">Click to join the movie</button>
+            </div>
+            <pre id="diagnostics" class="diagnostics" hidden></pre>
+          </div>
+        </div>
+        <aside class="panel sidebar">
+          <section>
+            <h2>Members</h2>
+            <ul id="members"></ul>
+          </section>
+          <section class="chat">
+            <h2>Chat</h2>
+            <ol id="chat-messages" aria-label="Chat messages" role="log"></ol>
+            <form id="chat-form">
+              <label for="chat-input">Message</label>
+              <textarea id="chat-input" rows="2" maxlength="1000"></textarea>
+              <button>Send</button>
+              <p id="chat-error" class="error" role="alert" hidden></p>
+            </form>
+          </section>
+        </aside>
+      </div>
     </section>
   </main>
 </body>
