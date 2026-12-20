@@ -31,7 +31,7 @@ export function validateQuery(req, keys = []) {
   if (!hasFields(req.query, keys)) throw new HttpError(400, 'invalid_query', 'Invalid query parameters.');
 }
 
-export function createApp(config, store, auth) {
+export function createApp(config, store, auth, uploads) {
   const app = express();
   app.disable('x-powered-by');
   if (config.trustProxy) app.set('trust proxy', 1);
@@ -92,6 +92,19 @@ export function createApp(config, store, auth) {
     validateQuery(req);
     const { id, movie, subtitles } = res.locals.room;
     res.json({ id, movie, subtitles, limits });
+  });
+  api.post('/rooms/:id/upload', requireId, requireMember, json, async (req, res) => {
+    validateQuery(req);
+    res.status(201).json(await uploads.init(res.locals.room, req.body));
+  });
+  api.get('/rooms/:id/upload/:uploadId', requireId, requireMember, (req, res) => {
+    validateQuery(req);
+    res.json(uploads.status(res.locals.room, req.params.uploadId));
+  });
+  api.patch('/rooms/:id/upload/:uploadId', requireId, requireMember, async (req, res) => {
+    validateQuery(req);
+    const { offset, conflict } = await uploads.write(res.locals.room, req.params.uploadId, req);
+    res.status(conflict ? 409 : 200).json({ offset });
   });
 
   app.use('/api', api);

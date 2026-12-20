@@ -9,6 +9,7 @@ import { createAuth } from './auth.js';
 import { readConfig } from './config.js';
 import { createApp } from './http.js';
 import { openStore } from './store.js';
+import { createUploads } from './upload.js';
 
 const exec = promisify(execFile);
 
@@ -35,10 +36,17 @@ async function checkStartup(config) {
 export async function start(config = readConfig()) {
   await checkStartup(config);
   const [store, auth] = await Promise.all([openStore(config.dataDir), createAuth(config)]);
-  const app = createApp(config, store, auth);
+  const uploads = createUploads(config, store);
+  await uploads.cleanup();
+  const app = createApp(config, store, auth, uploads);
   const server = createServer(app);
   server.listen(config.port, config.host);
   await once(server, 'listening');
+  const cleanup = setInterval(() => {
+    uploads.cleanup().catch(() => console.error('Could not clean up stale uploads'));
+  }, 3600_000);
+  cleanup.unref();
+  server.once('close', () => clearInterval(cleanup));
   return server;
 }
 
