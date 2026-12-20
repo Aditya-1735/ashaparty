@@ -110,8 +110,11 @@
           <p id="buffering" class="notice" role="status" hidden></p>
           <div id="player" class="player" hidden>
             <video id="video" preload="auto" playsinline></video>
+            <div id="countdown" hidden></div>
+            <div id="reactions" aria-hidden="true"></div>
             <div class="controls">
               <button id="play-toggle" type="button">Play</button>
+              <button id="start-count" type="button">Start in 3…</button>
               <div class="timeline">
                 <div id="buffered" aria-hidden="true"></div>
                 <input id="seek" aria-label="Seek" type="range" role="slider" min="0" max="1" step="0.1" value="0" aria-valuenow="0" aria-valuetext="0:00">
@@ -140,6 +143,11 @@
           </section>
           <section class="chat">
             <h2>Chat</h2>
+            <div id="reaction-picker" role="group" aria-label="Reactions"></div>
+            <div class="options">
+              <label><input type="checkbox" id="sound">Sound</label>
+              <label><input type="checkbox" id="notices" checked>Play notices</label>
+            </div>
             <ol id="chat-messages" aria-label="Chat messages" aria-live="polite" tabindex="0"></ol>
             <button id="new-messages" hidden>New messages ↓</button>
             <form id="chat-form">

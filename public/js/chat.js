@@ -1,7 +1,9 @@
+import { party } from './party.js';
 import { events } from '/shared/protocol.js';
 import { showMessage } from './api.js';
 
 export function createChat(socket) {
+  const ping = party(socket);
   const list = document.querySelector('#chat-messages');
   const form = document.querySelector('#chat-form');
   const input = document.querySelector('#chat-input');
@@ -27,6 +29,8 @@ export function createChat(socket) {
     const pinned = list.scrollHeight - list.scrollTop - list.clientHeight < 32;
     const item = document.createElement('li');
     item.className = `chat-${data.kind}`;
+    if (data.kind === 'system' && / (played|paused) at \d/.test(data.text)) item.classList.add('play-notice');
+    if (!historical && data.kind === 'user' && data.memberId !== viewer) ping();
     if (data.kind === 'user') {
       item.classList.toggle('own', data.memberId === viewer);
       item.classList.toggle('grouped', previous === data.memberId);

@@ -153,3 +153,18 @@ progress { height: .7rem; margin: 1rem 0; accent-color: var(--accent); }
   .room-top { gap: .7rem; }
   #movie-panel { padding: 2rem; }
 }
+
+#countdown { position: absolute; inset: 0; display: grid; place-items: center; font: 500 8rem var(--display); color: var(--text); text-shadow: 0 3px 16px black; background: #0005; pointer-events: none; }
+#reactions span { position: absolute; bottom: 24%; font-size: 2rem; animation: float 2s ease-out both; pointer-events: none; }
+@keyframes float { to { transform: translateY(-8rem); opacity: 0; } }
+#reaction-picker, .options { display: flex; align-items: center; justify-content: space-between; }
+#reaction-picker button { padding: .2rem; border: none; background: transparent; font-size: 1rem; }
+#reaction-picker button:hover { background: var(--surface); }
+.options { margin: .5rem 0; gap: .6rem; color: var(--text-muted); }
+.options label { display: flex; align-items: center; gap: .3rem; font-size: .76rem; }
+.options input { width: auto; accent-color: var(--accent); }
+#chat-messages.quiet .play-notice { display: none; }
+.chat #chat-messages { flex-basis: 9rem; height: 9rem; }
+@media (max-width: 1340px) {
+  .controls .timeline { flex-basis: 100%; order: -1; }
+}

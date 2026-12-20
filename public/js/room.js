@@ -49,6 +49,7 @@ function permissions() {
     button.disabled = locked;
   }
   node('play-toggle').disabled = locked;
+  node('start-count').disabled = locked;
   node('seek').disabled = locked;
 }
 

@@ -7,11 +7,12 @@ export function expectedPosition(state, now, durationSec) {
 }
 
 export function applyCommand(state, command, now) {
-  if (state.hold && command.type === 'play') return state;
+  if (state.hold && ['play','countdown'].includes(command.type)) return state;
   const next = {
     ...state, position: command.position, at: clamp(command.at, now - 2000, now), version: state.version + 1,
   };
   if (command.type === 'seek') return next;
+  if (command.type === 'countdown') return { ...next, playing: true, at: now + 3000, hold: null, resumeAfterHold: false };
   return { ...next, playing: command.type === 'play', hold: null, resumeAfterHold: false };
 }
 

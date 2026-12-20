@@ -61,6 +61,7 @@ export function createRoomState(store, config, membersFor, broadcast) {
     const key = `${room.id}:${member.memberId}`;
     const previous = seeks.get(key);
     if (previous) clearTimeout(previous.timer);
+    if (command.type === 'countdown') return notice(room, member.name + ' started a countdown');
     const time = clockText(command.position);
     if (command.type === 'seek') {
       const text = `${member.name} sought to ${time}`;

@@ -538,3 +538,27 @@ test('codec choices reflect each connected browser', async ({ browser }) => {
   await expect(a.locator('#support')).toContainText('Ria: not supported');
   await expect(b.locator('#codec-warning')).toContainText('no support');
 });
+
+test('a pause cancels a countdown and both viewers start together on the next one', async ({ browser }) => {
+  const { a,b } = await browserRoom(browser);
+  await unlock(a,b);
+  await a.locator('#start-count').click();
+  await expect(b.locator('#countdown')).toBeVisible();
+  await b.locator('#play-toggle').click();
+  await expect(a.locator('#countdown')).toBeHidden();
+  await a.waitForTimeout(3100);
+  for (const page of [a,b]) {
+    expect(await paused(page)).toBe(true);
+    await video(page).evaluate(v => v.addEventListener('playing', () => { window.started = Date.now(); }, { once: true }));
+  }
+  await a.locator('#start-count').click();
+  await expect(b.locator('#countdown')).toHaveText('3');
+  await expect.poll(() => paused(b)).toBe(false);
+  await expect.poll(() => paused(a)).toBe(false);
+  const starts = await Promise.all([a,b].map(page => page.evaluate(() => window.started)));
+  expect(Math.abs(starts[0] - starts[1])).toBeLessThan(300);
+  expect(Math.abs(starts[0] - (await debugState(a)).at)).toBeLessThan(300);
+  await a.locator('#reaction-picker button').first().click();
+  await expect(b.locator('#reactions span')).toBeVisible();
+  await expect(b.locator('#reactions span')).toHaveCount(0);
+});

@@ -79,6 +79,8 @@ Before accepting a VPS deployment, upload a movie of at least 2 GB from the host
 
 ## Decisions
 
+- Start in 3 schedules a room-wide start. Click Cancel or the play control to pause during the count. Reactions expire after two seconds. Sound and playback notice preferences are stored in this browser. Chat sound starts off and needs a user gesture after reload.
+
 - Browser codec reports are hints for representative 1080p MP4 profiles. They stay in memory for the connection. Choosing original video copies the compressed stream. H.264 conversion is lossy and can take hours. On a small VM prefer preparing the movie on your PC.
 - `VIDEO_ENCODER=auto` tests NVENC, Quick Sync and AMF with one second of video and falls back to libx264. Set `libx264`, `h264_nvenc`, `h264_qsv` or `h264_amf` to choose an encoder. CPU conversion uses CRF 20 and `TRANSCODE_PRESET=veryfast`. Stalled conversions stop after ten minutes without progress.
 

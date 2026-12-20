@@ -94,3 +94,17 @@ test('replacement, room capacity and cookie and origin checks', async t => {
     assert.equal((await refused).message, expected);
   }
 });
+
+test('reactions reach both viewers and enforce the allowlist and five per three seconds', async t => {
+  const { url } = await testServer(t);
+  const { roomId, cookie, memberId } = await createRoom(url);
+  const a = await connect(t, url, roomId, cookie);
+  const b = await connect(t, url, roomId, await joinRoom(url, roomId));
+  const send = emoji => ack(a.socket, events.reactionSend, { emoji });
+  assert.equal((await send('❌')).error, 'invalid_payload');
+  const both = [a,b].map(({ socket }) => event(socket, events.reactionShow));
+  assert.ok((await send('🍿')).ok);
+  for (const result of await Promise.all(both)) assert.deepEqual(result, { emoji: '🍿', memberId });
+  for (let i = 1; i < 5; i++) assert.ok((await send('😂')).ok);
+  assert.equal((await send('😂')).error, 'rate_limited');
+});

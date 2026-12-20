@@ -91,10 +91,25 @@ export function createPlayer({ socket, clock, video, gate, join, onError, onSamp
     ready();
   }
 
+  const count = document.getElementById('countdown');
+  const start = document.getElementById('start-count');
+  let tick;
+  function countdown() {
+    clearTimeout(tick);
+    const left = authState?.playing ? authState.at - clock.serverTime() : 0;
+    count.hidden = left <= 0 || (authState?.reason !== 'countdown' && left <= 500 && count.hidden);
+    start.textContent = count.hidden ? 'Start in 3…' : 'Cancel';
+    if (count.hidden) return;
+    count.textContent = Math.min(3, Math.ceil(left / 1000));
+    tick = setTimeout(countdown, Math.min(left, 80));
+  }
+  start.onclick = () => command(count.hidden ? 'countdown' : 'pause');
+
   function apply(state) {
     if (state.version <= lastVersion) return;
     lastVersion = state.version;
     authState = state;
+    countdown();
     reconcile();
   }
 
@@ -103,6 +118,7 @@ export function createPlayer({ socket, clock, video, gate, join, onError, onSamp
     if (source === nextSource) return;
     source = nextSource;
     authState = null;
+    countdown();
     clearTimeout(startTimer);
     clearTimeout(waitingTimer);
     clearTimeout(seekTimer);

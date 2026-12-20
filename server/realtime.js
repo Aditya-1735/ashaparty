@@ -1,3 +1,4 @@
+import { reactions } from '../shared/protocol.js';
 import { Server } from 'socket.io';
 import { canControl, chatText, clockPing, events, hasFields, isRoomId, localMovie, memberFile, playerBuffering, playerCommand } from '../shared/protocol.js';
 import { createRoomState } from './roomState.js';
@@ -165,6 +166,13 @@ export function attachRealtime(server, config, store, auth, media) {
     if (!prior) system(store, room, `${member.name} joined`);
     playback.recheck(room);
 
+    const allowReaction = slidingLimit(5, 3000);
+    bind(socket, events.reactionSend, value => hasFields(value, ['emoji']) && reactions.includes(value.emoji)
+      ? { value } : { error: 'invalid_payload' }, ({ emoji }) => {
+      if (!allowReaction()) return { ok: false, error: 'rate_limited' };
+      broadcast(room, events.reactionShow, { memberId: member.memberId, emoji });
+      return { ok: true };
+    });
     const allowChat = slidingLimit(5, 3000);
     const allowCommand = slidingLimit(10, 1000);
     const capsKeys = ['h264_10bit', 'hevc', 'vp9', 'av1'];

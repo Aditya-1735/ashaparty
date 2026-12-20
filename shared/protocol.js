@@ -1,5 +1,8 @@
 export const ROOM_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+export const reactions = Object.freeze(['❤️','😂','😮','😢','👏','🔥','🍿','👍']);
 export const events = Object.freeze({
+  reactionSend: 'reaction:send',
+  reactionShow: 'reaction:show',
   clockPing: 'clock:ping',
   playerCommand: 'player:command',
   playerBuffering: 'player:buffering',
@@ -68,7 +71,7 @@ export function clockPing(payload) {
 /** @param {unknown} payload */
 export function playerCommand(payload) {
   return validated(hasFields(payload, ['type', 'position', 'at', 'movieVersion'])
-    && ['play', 'pause', 'seek'].includes(payload.type)
+    && ['play', 'pause', 'seek', 'countdown'].includes(payload.type)
     && nonnegative(payload.position) && nonnegative(payload.at)
     && Number.isSafeInteger(payload.movieVersion) && payload.movieVersion >= 0, payload);
 }

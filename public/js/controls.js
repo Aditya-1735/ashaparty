@@ -67,6 +67,7 @@ export function createControls(video) {
   }
   function togglePlay() {
     if (play.disabled || !gate.hidden) return;
+    if (!get('countdown').hidden) return get('start-count').click();
     if (video.paused) video.play().catch(() => { gate.hidden = false; });
     else video.pause();
   }
