@@ -1,0 +1,113 @@
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import express from 'express';
+import { displayName, hasFields, isRoomId } from '../shared/protocol.js';
+import { checkPassword, hashPassword, roomRateLimiters } from './auth.js';
+
+const publicDir = fileURLToPath(new URL('../public/', import.meta.url));
+const sharedDir = fileURLToPath(new URL('../shared/', import.meta.url));
+
+export class HttpError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/** @param {unknown} body */
+function credentials(body) {
+  if (hasFields(body, ['name', 'password'])) {
+    const name = displayName(body.name);
+    if (name && typeof body.password === 'string') {
+      const length = [...body.password].length;
+      if (length >= 6 && length <= 128) return { name, password: body.password };
+    }
+  }
+  throw new HttpError(400, 'invalid_credentials', 'Enter a name (1–24 characters) and password (6–128 characters).');
+}
+
+export function validateQuery(req, keys = []) {
+  if (!hasFields(req.query, keys)) throw new HttpError(400, 'invalid_query', 'Invalid query parameters.');
+}
+
+export function createApp(config, store, auth) {
+  const app = express();
+  app.disable('x-powered-by');
+  if (config.trustProxy) app.set('trust proxy', 1);
+  const limits = { chunkBytes: config.chunkBytes, maxUploadBytes: config.maxUploadBytes };
+  const limit = roomRateLimiters();
+  const json = express.json({ limit: '8kb' });
+  const api = express.Router();
+
+  function requireId(req, _res, next) {
+    if (!isRoomId(req.params.id)) throw new HttpError(404, 'room_not_found', 'Room not found.');
+    next();
+  }
+  function lookup(id) {
+    const room = store.rooms.get(id);
+    if (!room) throw new HttpError(404, 'room_not_found', 'Room not found.');
+    return room;
+  }
+  function requireMember(req, res, next) {
+    const member = auth.verify(req.headers.cookie, req.params.id);
+    if (!member) throw new HttpError(401, 'unauthorized', 'Join the room to continue.');
+    res.locals.member = member;
+    res.locals.room = lookup(req.params.id);
+    next();
+  }
+
+  app.get('/healthz', (req, res) => {
+    validateQuery(req);
+    res.json({ ok: true });
+  });
+  app.get('/', (_req, res) => res.sendFile(join(publicDir, 'index.html')));
+  app.get('/room/:id', (_req, res) => res.sendFile(join(publicDir, 'room.html')));
+  app.use('/shared', express.static(sharedDir));
+  app.use('/js', express.static(join(publicDir, 'js')));
+  app.use('/css', express.static(join(publicDir, 'css')));
+
+  api.use((_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
+  api.post('/rooms', limit.create, json, async (req, res) => {
+    validateQuery(req);
+    const { name, password } = credentials(req.body);
+    const room = await store.create(await hashPassword(password));
+    const { memberId, cookie } = auth.issue(room.id, name);
+    res.set('Set-Cookie', cookie).status(201).json({ roomId: room.id, memberId });
+  });
+  api.post('/rooms/:id/join', requireId, limit.join, json, async (req, res) => {
+    validateQuery(req);
+    const room = lookup(req.params.id);
+    const { name, password } = credentials(req.body);
+    if (!await checkPassword(password, room.passwordHash)) {
+      throw new HttpError(401, 'wrong_password', 'The room password is incorrect.');
+    }
+    const { memberId, cookie } = auth.issue(room.id, name);
+    res.set('Set-Cookie', cookie).json({ memberId });
+  });
+  api.get('/rooms/:id', requireId, requireMember, (req, res) => {
+    validateQuery(req);
+    const { id, movie, subtitles } = res.locals.room;
+    res.json({ id, movie, subtitles, limits });
+  });
+
+  app.use('/api', api);
+  app.use((_req, _res, next) => next(new HttpError(404, 'not_found', 'Not found.')));
+  app.use((error, _req, res, next) => {
+    if (res.headersSent) return next(error);
+    if (error instanceof HttpError) {
+      return res.status(error.status).json({ error: { code: error.code, message: error.message } });
+    }
+    if (error.status === 413) {
+      return res.status(413).json({ error: { code: 'body_too_large', message: 'Request body is too large.' } });
+    }
+    if (error.status === 400) {
+      return res.status(400).json({ error: { code: 'invalid_request', message: 'Malformed request.' } });
+    }
+    res.status(500).json({ error: { code: 'server_error', message: 'An internal server error occurred.' } });
+  });
+  return app;
+}

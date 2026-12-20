@@ -5,8 +5,10 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import express from 'express';
+import { createAuth } from './auth.js';
 import { readConfig } from './config.js';
+import { createApp } from './http.js';
+import { openStore } from './store.js';
 
 const exec = promisify(execFile);
 
@@ -32,10 +34,8 @@ async function checkStartup(config) {
 /** @param {ReturnType<typeof readConfig>} config */
 export async function start(config = readConfig()) {
   await checkStartup(config);
-  const app = express();
-  app.disable('x-powered-by');
-  app.get('/healthz', (_req, res) => res.json({ ok: true }));
-
+  const [store, auth] = await Promise.all([openStore(config.dataDir), createAuth(config)]);
+  const app = createApp(config, store, auth);
   const server = createServer(app);
   server.listen(config.port, config.host);
   await once(server, 'listening');
