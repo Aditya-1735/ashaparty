@@ -9,6 +9,7 @@ import { createAuth } from './auth.js';
 import { readConfig } from './config.js';
 import { createApp } from './http.js';
 import { createMedia } from './media.js';
+import { attachRealtime } from './realtime.js';
 import { openStore } from './store.js';
 import { createUploads } from './upload.js';
 
@@ -42,6 +43,7 @@ export async function start(config = readConfig()) {
   await uploads.cleanup();
   const app = createApp(config, store, auth, uploads, media);
   const server = createServer(app);
+  const closeRealtime = attachRealtime(server, config, store, auth);
   server.listen(config.port, config.host);
   await once(server, 'listening');
   media.restore();
@@ -49,10 +51,15 @@ export async function start(config = readConfig()) {
     uploads.cleanup(Date.now(), media.isProcessing).catch(() => console.error('Could not clean up stale uploads'));
   }, 3600_000);
   cleanup.unref();
-  server.once('close', () => {
-    clearInterval(cleanup);
-    media.stop().catch(() => console.error('Could not stop media jobs'));
-  });
+  let closing;
+  server.shutdown = () => {
+    closing ??= (async () => {
+      clearInterval(cleanup);
+      await Promise.all([closeRealtime(), media.stop()]);
+      await store.flush();
+    })();
+    return closing;
+  };
   return server;
 }
 
@@ -69,7 +76,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       console.info(`Watch Together listening on ${config.host}:${server.address().port}`);
     }
     for (const signal of ['SIGINT', 'SIGTERM']) {
-      process.once(signal, () => server.close());
+      process.once(signal, () => {
+        server.shutdown().catch(() => {
+          console.error('Server shutdown failed');
+          process.exitCode = 1;
+        });
+      });
     }
   } catch (error) {
     console.error(error.message);

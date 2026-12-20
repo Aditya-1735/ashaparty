@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { readConfig } from '../../server/config.js';
 import { start } from '../../server/index.js';
 
+const resources = new WeakMap();
+
 /** @param {import('node:test').TestContext} t */
 export async function temporaryData(t) {
   const dir = await mkdtemp(join(tmpdir(), 'watchtogether-'));
@@ -13,16 +15,27 @@ export async function temporaryData(t) {
 
 /** @param {import('node:test').TestContext} t */
 export async function testServer(t, env = {}) {
+  if (!resources.has(t)) {
+    const resource = { servers: [], directories: [] };
+    resources.set(t, resource);
+    t.after(async () => {
+      try {
+        await Promise.all(resource.servers.map(server => server.shutdown()));
+      } finally {
+        await Promise.all(resource.directories.map(dir => rm(dir, { recursive: true, force: true })));
+      }
+    });
+  }
+  const resource = resources.get(t);
   const config = readConfig({
     PORT: '0',
     HOST: '127.0.0.1',
-    DATA_DIR: await temporaryData(t),
+    DATA_DIR: env.DATA_DIR ?? await mkdtemp(join(tmpdir(), 'watchtogether-')),
     ...env,
   });
+  if (!env.DATA_DIR) resource.directories.push(config.dataDir);
   const server = await start(config);
-  const close = () => new Promise((resolve, reject) => {
-    server.close(error => error ? reject(error) : resolve());
-  });
-  t.after(() => server.listening && close());
+  resource.servers.push(server);
+  const close = () => server.shutdown();
   return { config, server, close, url: `http://127.0.0.1:${server.address().port}` };
 }

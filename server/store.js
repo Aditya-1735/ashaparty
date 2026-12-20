@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isRoomId, ROOM_ALPHABET } from '../shared/protocol.js';
 
@@ -9,12 +9,45 @@ export function pausedPlayback(at, version = 0, position = 0) {
   return { playing: false, position, at, version, hold: null, resumeAfterHold: false };
 }
 
+async function loadChat(path) {
+  let file;
+  try {
+    file = await open(path, 'r');
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
+  try {
+    let offset = (await file.stat()).size;
+    let lines = 0;
+    const chunks = [];
+    while (offset > 0 && lines < 201) {
+      const chunk = Buffer.alloc(Math.min(offset, 32 * 1024));
+      offset -= chunk.length;
+      const { bytesRead } = await file.read(chunk, 0, chunk.length, offset);
+      chunks.unshift(chunk.subarray(0, bytesRead));
+      for (let index = 0; index < bytesRead; index++) if (chunk[index] === 10) lines++;
+    }
+    return Buffer.concat(chunks).toString('utf8').split('\n').filter(Boolean).slice(-200).flatMap(line => {
+      try {
+        return [JSON.parse(line)];
+      } catch {
+        return [];
+      }
+    });
+  } finally {
+    await file.close();
+  }
+}
+
 /** @param {string} dataDir */
 export async function openStore(dataDir) {
   const root = join(dataDir, 'rooms');
   await mkdir(root, { recursive: true });
   const rooms = new Map();
   const events = new EventEmitter();
+  const history = new Map();
+  const chatWrites = new Map();
   const roomDir = room => join(root, room.id);
 
   for (const entry of await readdir(root, { withFileTypes: true })) {
@@ -29,6 +62,7 @@ export async function openStore(dataDir) {
     if (room.id !== entry.name) throw new Error('Room record does not match its directory');
     room.playback = pausedPlayback(Date.now(), room.playback.version, room.playback.position);
     rooms.set(room.id, room);
+    history.set(room.id, await loadChat(join(roomDir(room), 'chat.jsonl')));
   }
 
   const timers = new Map();
@@ -52,21 +86,41 @@ export async function openStore(dataDir) {
     return pending;
   }
 
+  function addMessage(room, kind, member, text) {
+    const message = {
+      id: randomUUID(), kind, memberId: member?.memberId ?? null,
+      name: member?.name ?? 'System', text, at: Date.now(),
+    };
+    const prior = chatWrites.get(room.id) ?? Promise.resolve();
+    const write = prior.catch(() => {}).then(async () => {
+      await appendFile(join(roomDir(room), 'chat.jsonl'), `${JSON.stringify(message)}\n`, { mode: 0o600 });
+      const chat = history.get(room.id) ?? [];
+      chat.push(message);
+      if (chat.length > 200) chat.shift();
+      history.set(room.id, chat);
+      events.emit('message', room, message);
+    });
+    chatWrites.set(room.id, write);
+    const clear = () => { if (chatWrites.get(room.id) === write) chatWrites.delete(room.id); };
+    write.then(clear, clear);
+    return write;
+  }
+
   return {
     rooms,
     events,
     roomDir,
-    async system(room, text) {
-      const message = { id: randomUUID(), kind: 'system', memberId: null, name: 'System', text, at: Date.now() };
-      await appendFile(join(roomDir(room), 'chat.jsonl'), `${JSON.stringify(message)}\n`, { mode: 0o600 });
-      events.emit('message', room, message);
-    },
+    chat: room => history.get(room.id) ?? [],
+    system: (room, text) => addMessage(room, 'system', null, text),
+    userMessage: (room, member, text) => addMessage(room, 'user', member, text),
     async remove(room) {
       clearTimeout(timers.get(room.id));
       timers.delete(room.id);
       await writes.get(room.id)?.catch(() => {});
+      await chatWrites.get(room.id)?.catch(() => {});
       await rm(roomDir(room), { recursive: true, force: true });
       rooms.delete(room.id);
+      history.delete(room.id);
       events.emit('removed', room);
     },
     /** @param {string} passwordHash */
@@ -101,7 +155,7 @@ export async function openStore(dataDir) {
     },
     async flush() {
       const pending = [...timers.keys()].map(id => save(rooms.get(id)));
-      await Promise.all([...writes.values(), ...pending]);
+      await Promise.all([...writes.values(), ...chatWrites.values(), ...pending]);
     },
   };
 }

@@ -1,4 +1,21 @@
 export const ROOM_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+export const events = Object.freeze({
+  clockPing: 'clock:ping',
+  playerCommand: 'player:command',
+  playerBuffering: 'player:buffering',
+  memberFile: 'member:file',
+  movieSetLocal: 'movie:setLocal',
+  chatSend: 'chat:send',
+  roomInit: 'room:init',
+  playerState: 'player:state',
+  memberUpdate: 'member:update',
+  movieStatus: 'movie:status',
+  chatMessage: 'chat:message',
+  sessionReplaced: 'session:replaced',
+  roomDeleted: 'room:deleted',
+});
+
+export const movieStatuses = Object.freeze(['uploading', 'awaiting_choice', 'processing', 'ready', 'failed']);
 const roomPattern = new RegExp(`^[${ROOM_ALPHABET}]{8}$`);
 
 /** @param {unknown} value */
@@ -17,4 +34,13 @@ export function displayName(value) {
 export function hasFields(value, keys) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+}
+
+/** @param {unknown} payload */
+export function chatText(payload) {
+  if (!hasFields(payload, ['text']) || typeof payload.text !== 'string') return { error: 'invalid_payload' };
+  const text = payload.text.replace(/\p{Cc}/gu, char => char === '\n' ? char : '').trim();
+  if (!text) return { error: 'empty' };
+  if ([...text].length > 1000) return { error: 'too_long' };
+  return { value: text };
 }
