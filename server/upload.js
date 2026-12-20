@@ -1,11 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { mkdir, readdir, rm, stat, statfs, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rm, stat, statfs, truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { hasFields, isRoomId } from '../shared/protocol.js';
 import { HttpError } from './http.js';
+import { pausedPlayback } from './store.js';
 
 const maxChunk = 32 * 1024 ** 2;
 const staleAfter = 86400_000;
@@ -51,7 +52,7 @@ export function createUploads(config, store) {
   return {
     part,
     exclusive,
-    async init(room, body) {
+    async init(room, body, replace) {
       if (!hasFields(body, ['filename', 'sizeBytes']) || typeof body.filename !== 'string'
         || !Number.isSafeInteger(body.sizeBytes)) {
         throw new HttpError(400, 'invalid_upload', 'Supply a file name and an integer file size.');
@@ -69,17 +70,23 @@ export function createUploads(config, store) {
         if (disk.bavail * disk.bsize * 10n < BigInt(body.sizeBytes) * 22n) {
           throw new HttpError(507, 'insufficient_storage', 'There is not enough free disk space for this movie.');
         }
-        const previous = { upload: room.upload, movie: room.movie, lastActiveAt: room.lastActiveAt };
+        const previous = {
+          upload: room.upload, movie: room.movie, subtitles: room.subtitles,
+          lastActiveAt: room.lastActiveAt, playback: room.playback,
+        };
         const upload = { id: randomBytes(16).toString('hex'), offset: 0, sizeBytes: body.sizeBytes };
         await mkdir(dir(room), { recursive: true });
         await writeFile(part(room, upload), '', { flag: 'wx', mode: 0o600 });
-        room.upload = upload;
-        room.movie = {
-          kind: 'server', status: 'uploading', version: previous.movie?.version ?? 0,
-          originalName: filename, sizeBytes: upload.sizeBytes, uploadedBytes: 0,
-        };
-        room.lastActiveAt = Date.now();
         try {
+          await replace?.(room);
+          room.upload = upload;
+          room.movie = {
+            kind: 'server', status: 'uploading', version: room.movieVersion ?? previous.movie?.version ?? 0,
+            originalName: filename, sizeBytes: upload.sizeBytes, uploadedBytes: 0,
+          };
+          room.subtitles = [];
+          room.lastActiveAt = Date.now();
+          room.playback = pausedPlayback(room.lastActiveAt, room.playback.version + 1);
           await store.save(room);
         } catch (error) {
           Object.assign(room, previous);
@@ -87,6 +94,7 @@ export function createUploads(config, store) {
           throw error;
         }
         if (previous.upload) await rm(part(room, previous.upload), { force: true });
+        store.events.emit('movie', room, true);
         return { uploadId: upload.id, offset: upload.offset, chunkBytes: config.chunkBytes };
       });
     },
@@ -94,8 +102,19 @@ export function createUploads(config, store) {
       const { offset, sizeBytes } = uploadRecord(room, id);
       return { offset, sizeBytes };
     },
+    async seal(room, id) {
+      const upload = uploadRecord(room, id);
+      if (upload.offset !== upload.sizeBytes) {
+        throw new HttpError(409, 'incomplete_upload', 'The upload is missing bytes.');
+      }
+      if (room.movie.status === 'uploading') await truncate(part(room, upload), upload.sizeBytes);
+      return upload;
+    },
     async write(room, id, req) {
       const upload = uploadRecord(room, id);
+      if (room.movie.status !== 'uploading') {
+        throw new HttpError(409, 'upload_finished', 'The upload is already complete.');
+      }
       const offset = headerInteger(req.headers['upload-offset']);
       const length = headerInteger(req.headers['content-length']);
       if (offset === null) throw new HttpError(400, 'invalid_offset', 'Upload-Offset must be a nonnegative integer.');
@@ -132,14 +151,16 @@ export function createUploads(config, store) {
           room.lastActiveAt = previousActivity;
           throw error;
         }
+        store.events.emit('movie', room, false);
         return { offset: upload.offset };
       });
     },
-    async cleanup(now = Date.now()) {
+    async cleanup(now = Date.now(), isProcessing = () => false) {
       const root = join(config.dataDir, 'rooms');
       for (const entry of await readdir(root, { withFileTypes: true })) {
         if (!entry.isDirectory() || !isRoomId(entry.name) || locked.has(entry.name)) continue;
         const room = store.rooms.get(entry.name);
+        if (room && isProcessing(room)) continue;
         const uploadDir = dir({ id: entry.name });
         if (!await inspect(uploadDir)) continue;
         for (const file of await readdir(uploadDir, { withFileTypes: true })) {
@@ -155,6 +176,7 @@ export function createUploads(config, store) {
               room.movie = { ...room.movie, status: 'failed', error: 'Upload expired after 24 hours of inactivity.' };
               delete room.movie.uploadedBytes;
               await store.save(room);
+              store.events.emit('movie', room, true);
             }
             await rm(path, { force: true });
           } finally {

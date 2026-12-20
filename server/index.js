@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { createAuth } from './auth.js';
 import { readConfig } from './config.js';
 import { createApp } from './http.js';
+import { createMedia } from './media.js';
 import { openStore } from './store.js';
 import { createUploads } from './upload.js';
 
@@ -37,16 +38,21 @@ export async function start(config = readConfig()) {
   await checkStartup(config);
   const [store, auth] = await Promise.all([openStore(config.dataDir), createAuth(config)]);
   const uploads = createUploads(config, store);
+  const media = createMedia(config, store, uploads);
   await uploads.cleanup();
-  const app = createApp(config, store, auth, uploads);
+  const app = createApp(config, store, auth, uploads, media);
   const server = createServer(app);
   server.listen(config.port, config.host);
   await once(server, 'listening');
+  media.restore();
   const cleanup = setInterval(() => {
-    uploads.cleanup().catch(() => console.error('Could not clean up stale uploads'));
+    uploads.cleanup(Date.now(), media.isProcessing).catch(() => console.error('Could not clean up stale uploads'));
   }, 3600_000);
   cleanup.unref();
-  server.once('close', () => clearInterval(cleanup));
+  server.once('close', () => {
+    clearInterval(cleanup);
+    media.stop().catch(() => console.error('Could not stop media jobs'));
+  });
   return server;
 }
 

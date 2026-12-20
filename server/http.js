@@ -31,13 +31,18 @@ export function validateQuery(req, keys = []) {
   if (!hasFields(req.query, keys)) throw new HttpError(400, 'invalid_query', 'Invalid query parameters.');
 }
 
-export function createApp(config, store, auth, uploads) {
+export function createApp(config, store, auth, uploads, media) {
   const app = express();
   app.disable('x-powered-by');
   if (config.trustProxy) app.set('trust proxy', 1);
   const limits = { chunkBytes: config.chunkBytes, maxUploadBytes: config.maxUploadBytes };
   const limit = roomRateLimiters();
   const json = express.json({ limit: '8kb' });
+  const subtitleBody = express.raw({
+    type: ['application/octet-stream', 'text/vtt', 'application/x-subrip', 'text/plain'],
+    limit: 2 * 1024 ** 2,
+    inflate: false,
+  });
   const api = express.Router();
 
   function requireId(req, _res, next) {
@@ -95,7 +100,7 @@ export function createApp(config, store, auth, uploads) {
   });
   api.post('/rooms/:id/upload', requireId, requireMember, json, async (req, res) => {
     validateQuery(req);
-    res.status(201).json(await uploads.init(res.locals.room, req.body));
+    res.status(201).json(await uploads.init(res.locals.room, req.body, media.replace));
   });
   api.get('/rooms/:id/upload/:uploadId', requireId, requireMember, (req, res) => {
     validateQuery(req);
@@ -105,6 +110,49 @@ export function createApp(config, store, auth, uploads) {
     validateQuery(req);
     const { offset, conflict } = await uploads.write(res.locals.room, req.params.uploadId, req);
     res.status(conflict ? 409 : 200).json({ offset });
+  });
+  api.post('/rooms/:id/upload/:uploadId/complete', requireId, requireMember, async (req, res) => {
+    validateQuery(req);
+    res.status(202).json(await media.complete(res.locals.room, req.params.uploadId));
+  });
+  api.post('/rooms/:id/movie/process', requireId, requireMember, json, async (req, res) => {
+    validateQuery(req);
+    res.status(202).json(await media.process(res.locals.room, req.body));
+  });
+  api.post('/rooms/:id/subtitles', requireId, requireMember, subtitleBody, async (req, res) => {
+    validateQuery(req, ['label', 'lang']);
+    res.status(201).json(await media.addSub(res.locals.room, req.query, req.body));
+  });
+  api.delete('/rooms/:id/movie', requireId, requireMember, async (req, res) => {
+    validateQuery(req);
+    await media.clear(res.locals.room);
+    res.status(204).end();
+  });
+  api.delete('/rooms/:id', requireId, requireMember, async (req, res) => {
+    validateQuery(req);
+    await media.remove(res.locals.room);
+    res.status(204).end();
+  });
+
+  app.get('/media/:id/movie.mp4', requireId, requireMember, (req, res) => {
+    validateQuery(req, ['v']);
+    if (typeof req.query.v !== 'string' || !/^\d+$/.test(req.query.v) || !Number.isSafeInteger(Number(req.query.v))) {
+      throw new HttpError(400, 'invalid_query', 'The movie version must be an integer.');
+    }
+    const room = res.locals.room;
+    const { movie } = room;
+    if (movie?.status !== 'ready' || movie.kind !== 'server' || String(movie.version) !== req.query.v) {
+      throw new HttpError(404, 'movie_not_found', 'Movie not found.');
+    }
+    res.set({ 'Content-Type': 'video/mp4', 'Cache-Control': 'private, max-age=3600', 'Accept-Ranges': 'bytes' });
+    res.sendFile(media.moviePath(room), { cacheControl: false });
+  });
+  app.get('/media/:id/subs/:subId.vtt', requireId, requireMember, (req, res) => {
+    validateQuery(req);
+    const room = res.locals.room;
+    const subtitle = room.subtitles.find(item => item.id === req.params.subId);
+    if (!subtitle) throw new HttpError(404, 'subtitle_not_found', 'Subtitle track not found.');
+    res.type('text/vtt').sendFile(media.subPath(room, subtitle.id));
   });
 
   app.use('/api', api);
@@ -119,6 +167,15 @@ export function createApp(config, store, auth, uploads) {
     }
     if (error.status === 400) {
       return res.status(400).json({ error: { code: 'invalid_request', message: 'Malformed request.' } });
+    }
+    if (error.status === 416) {
+      return res.status(416).json({ error: { code: 'range_not_satisfiable', message: 'The requested byte range is outside this file.' } });
+    }
+    if (error.status === 404) {
+      return res.status(404).json({ error: { code: 'not_found', message: 'Not found.' } });
+    }
+    if (error.status === 415) {
+      return res.status(415).json({ error: { code: 'invalid_content_type', message: 'Unsupported content type or encoding.' } });
     }
     res.status(500).json({ error: { code: 'server_error', message: 'An internal server error occurred.' } });
   });

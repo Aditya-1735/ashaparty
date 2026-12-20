@@ -1,5 +1,6 @@
-import { randomInt } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { randomInt, randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isRoomId, ROOM_ALPHABET } from '../shared/protocol.js';
 
@@ -13,6 +14,7 @@ export async function openStore(dataDir) {
   const root = join(dataDir, 'rooms');
   await mkdir(root, { recursive: true });
   const rooms = new Map();
+  const events = new EventEmitter();
   const roomDir = room => join(root, room.id);
 
   for (const entry of await readdir(root, { withFileTypes: true })) {
@@ -52,7 +54,21 @@ export async function openStore(dataDir) {
 
   return {
     rooms,
+    events,
     roomDir,
+    async system(room, text) {
+      const message = { id: randomUUID(), kind: 'system', memberId: null, name: 'System', text, at: Date.now() };
+      await appendFile(join(roomDir(room), 'chat.jsonl'), `${JSON.stringify(message)}\n`, { mode: 0o600 });
+      events.emit('message', room, message);
+    },
+    async remove(room) {
+      clearTimeout(timers.get(room.id));
+      timers.delete(room.id);
+      await writes.get(room.id)?.catch(() => {});
+      await rm(roomDir(room), { recursive: true, force: true });
+      rooms.delete(room.id);
+      events.emit('removed', room);
+    },
     /** @param {string} passwordHash */
     async create(passwordHash) {
       let id;
