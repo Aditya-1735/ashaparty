@@ -30,7 +30,7 @@ export async function testServer(t, env = {}) {
   const config = readConfig({
     PORT: '0',
     HOST: '127.0.0.1',
-    DATA_DIR: env.DATA_DIR ?? await mkdtemp(join(tmpdir(), 'watchtogether-')),
+    DATA_DIR: env.DATA_DIR ?? await mkdtemp(join(tmpdir(), '.watchtogether-')),
     FFMPEG_PATH: process.env.FFMPEG_PATH,
     FFPROBE_PATH: process.env.FFPROBE_PATH,
     ...env,

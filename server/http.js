@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import express from 'express';
 import helmet from 'helmet';
 import { displayName, hasFields, isRoomId } from '../shared/protocol.js';
@@ -89,8 +89,8 @@ export function createApp(config, store, auth, uploads, media) {
     validateQuery(req);
     res.json({ ok: true });
   });
-  app.get('/', (_req, res) => res.sendFile(join(publicDir, 'index.html')));
-  app.get('/room/:id', (_req, res) => res.sendFile(join(publicDir, 'room.html')));
+  app.get('/', (_req, res) => res.sendFile('index.html', { root: publicDir }));
+  app.get('/room/:id', (_req, res) => res.sendFile('room.html', { root: publicDir }));
   app.use('/shared', express.static(sharedDir));
   app.use('/js', express.static(join(publicDir, 'js')));
   app.use('/css', express.static(join(publicDir, 'css')));
@@ -168,14 +168,16 @@ export function createApp(config, store, auth, uploads, media) {
       throw new HttpError(404, 'movie_not_found', 'Movie not found.');
     }
     res.set({ 'Content-Type': 'video/mp4', 'Cache-Control': 'private, max-age=3600', 'Accept-Ranges': 'bytes' });
-    res.sendFile(media.moviePath(room), { cacheControl: false });
+    const path = media.moviePath(room);
+    res.sendFile(basename(path), { root: dirname(path), cacheControl: false });
   });
   app.get('/media/:id/subs/:subId.vtt', requireId, requireMember, noBody, (req, res) => {
     validateQuery(req);
     const room = res.locals.room;
     const subtitle = room.subtitles.find(item => item.id === req.params.subId);
     if (!subtitle) throw new HttpError(404, 'subtitle_not_found', 'Subtitle track not found.');
-    res.type('text/vtt').sendFile(media.subPath(room, subtitle.id));
+    const path = media.subPath(room, subtitle.id);
+    res.type('text/vtt').sendFile(basename(path), { root: dirname(path) });
   });
 
   app.use('/api', api);

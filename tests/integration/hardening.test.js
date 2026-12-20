@@ -11,6 +11,8 @@ import { connect, event } from '../helpers/socket.js';
 test('page CSP and create limits use the expected security settings', async t => {
   const { url } = await testServer(t, { TRUST_PROXY: '1', PUBLIC_URL: 'https://watch.example.com' });
   const page = await fetch(url);
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /<title>Watch Together<\/title>/);
   const directives = page.headers.get('content-security-policy').split(';').map(value => value.trim());
   assert.deepEqual(directives, [
     "default-src 'self'", "script-src 'self'", "style-src 'self'", "img-src 'self' data:",

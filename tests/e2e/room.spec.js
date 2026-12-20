@@ -39,7 +39,7 @@ const difference = async (a, b) => {
 
 async function visit(context, roomId, name, base = app.url) {
   const page = await context.newPage();
-  await page.goto(`${base}/room/${roomId}?debug=1`);
+  expect((await page.goto(`${base}/room/${roomId}?debug=1`)).status()).toBe(200);
   const form = page.locator('#join');
   if (name) {
     await form.getByLabel('Name').fill(name);
@@ -111,7 +111,7 @@ async function latencyProxy(origin) {
 test('upload and ready in both browsers', async ({ browser }) => {
   const aContext = await browser.newContext();
   const a = await aContext.newPage();
-  await a.goto(app.url);
+  expect((await a.goto(app.url)).status()).toBe(200);
   const create = a.locator('#create');
   await create.getByLabel('Name').fill('Maya');
   await create.getByLabel('Password').fill('room-password');
