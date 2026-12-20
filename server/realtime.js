@@ -1,5 +1,6 @@
 import { Server } from 'socket.io';
-import { chatText, events, hasFields, isRoomId } from '../shared/protocol.js';
+import { chatText, clockPing, events, hasFields, isRoomId, playerBuffering, playerCommand } from '../shared/protocol.js';
+import { createRoomState } from './roomState.js';
 
 function sameOrigin(request, accept) {
   const { origin, host } = request.headers;
@@ -57,10 +58,15 @@ export function attachRealtime(server, config, store, auth) {
   const pending = new Map();
   const movieTimers = new Map();
   const limitedAt = new Map();
+  const moviePlayback = new WeakMap();
+  for (const room of store.rooms.values()) {
+    moviePlayback.set(room, { movie: room.movie, version: room.playback.version });
+  }
   const membersFor = room => rooms.get(room.id) ?? new Map();
   const list = room => [...membersFor(room).values()].map(({ socketId: _socket, ...member }) => member);
   const broadcast = (room, event, payload) => io.to(room.id).emit(event, payload);
   const presence = room => broadcast(room, events.memberUpdate, { members: list(room) });
+  const playback = createRoomState(store, config, membersFor, (room, state) => broadcast(room, events.playerState, state));
   let stopping = false;
 
   function activity(room) {
@@ -73,6 +79,13 @@ export function attachRealtime(server, config, store, auth) {
       movieTimers.delete(room.id);
       limitedAt.set(room.id, Date.now());
       broadcast(room, events.movieStatus, { movie: room.movie, subtitles: room.subtitles });
+      if (moviePlayback.get(room)?.movie !== room.movie
+        && moviePlayback.get(room)?.version !== room.playback.version) {
+        moviePlayback.set(room, { movie: room.movie, version: room.playback.version });
+        for (const member of membersFor(room).values()) member.buffering = false;
+        playback.reset(room);
+        presence(room);
+      }
     };
     const wait = 1000 - (Date.now() - (limitedAt.get(room.id) ?? 0));
     if (immediate || wait <= 0) {
@@ -118,7 +131,8 @@ export function attachRealtime(server, config, store, auth) {
     const prior = members.get(identity.memberId);
     const member = {
       memberId: identity.memberId, name: prior?.name ?? nameFor(identity.name, members),
-      socketId: socket.id, buffering: false, hasFile: false, rttMs: 0,
+      socketId: socket.id, buffering: room.movie?.status === 'ready' && room.movie.kind === 'server'
+        && (room.playback.playing || Boolean(room.playback.hold)), hasFile: false, rttMs: 0,
     };
     members.set(member.memberId, member);
     rooms.set(room.id, members);
@@ -137,13 +151,32 @@ export function attachRealtime(server, config, store, auth) {
     });
     presence(room);
     if (!prior) system(store, room, `${member.name} joined`);
+    playback.recheck(room);
 
     const allowChat = slidingLimit(5, 3000);
+    const allowCommand = slidingLimit(10, 1000);
     bind(socket, events.chatSend, chatText, async text => {
       if (!allowChat()) return { ok: false, error: 'rate_limited' };
       activity(room);
       await store.userMessage(room, member, text);
       return { ok: true };
+    });
+    bind(socket, events.clockPing, clockPing, ({ t0, rttMs }) => {
+      if (member.rttMs !== rttMs) {
+        member.rttMs = rttMs;
+        presence(room);
+      }
+      return { ok: true, t0, serverNow: Date.now() };
+    });
+    bind(socket, events.playerCommand, playerCommand, command => {
+      if (!allowCommand()) return { ok: false, error: 'rate_limited' };
+      return playback.command(room, member, command);
+    });
+    bind(socket, events.playerBuffering, playerBuffering, ({ buffering }) => {
+      const before = member.buffering;
+      const response = playback.report(room, member, buffering);
+      if (before !== member.buffering) presence(room);
+      return response;
     });
 
     socket.on('disconnect', () => {
@@ -151,6 +184,7 @@ export function attachRealtime(server, config, store, auth) {
       members.delete(member.memberId);
       if (!members.size) rooms.delete(room.id);
       if (stopping || !store.rooms.has(room.id)) return;
+      playback.recheck(room);
       presence(room);
       system(store, room, `${member.name} left`);
     });
@@ -162,12 +196,14 @@ export function attachRealtime(server, config, store, auth) {
     clearTimeout(movieTimers.get(room.id));
     movieTimers.delete(room.id);
     limitedAt.delete(room.id);
+    playback.remove(room);
     broadcast(room, events.roomDeleted);
     io.in(room.id).disconnectSockets(true);
   });
 
   return async function closeRealtime() {
     stopping = true;
+    playback.stop();
     for (const timer of movieTimers.values()) clearTimeout(timer);
     movieTimers.clear();
     await io.close();

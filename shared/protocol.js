@@ -44,3 +44,25 @@ export function chatText(payload) {
   if ([...text].length > 1000) return { error: 'too_long' };
   return { value: text };
 }
+
+const nonnegative = value => Number.isFinite(value) && value >= 0;
+const validated = (valid, value) => valid ? { value } : { error: 'invalid_payload' };
+
+/** @param {unknown} payload */
+export function clockPing(payload) {
+  return validated(hasFields(payload, ['t0', 'rttMs']) && nonnegative(payload.t0)
+    && nonnegative(payload.rttMs), payload);
+}
+
+/** @param {unknown} payload */
+export function playerCommand(payload) {
+  return validated(hasFields(payload, ['type', 'position', 'at', 'movieVersion'])
+    && ['play', 'pause', 'seek'].includes(payload.type)
+    && nonnegative(payload.position) && nonnegative(payload.at)
+    && Number.isSafeInteger(payload.movieVersion) && payload.movieVersion >= 0, payload);
+}
+
+/** @param {unknown} payload */
+export function playerBuffering(payload) {
+  return validated(hasFields(payload, ['buffering']) && typeof payload.buffering === 'boolean', payload);
+}
