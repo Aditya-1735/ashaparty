@@ -16,6 +16,7 @@ export const events = Object.freeze({
 });
 
 export const movieStatuses = Object.freeze(['uploading', 'awaiting_choice', 'processing', 'ready', 'failed']);
+export const conversionCommand = 'ffmpeg -i INPUT -c:v libx264 -crf 18 -preset slow -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart OUTPUT.mp4';
 const roomPattern = new RegExp(`^[${ROOM_ALPHABET}]{8}$`);
 
 /** @param {unknown} value */
@@ -65,4 +66,20 @@ export function playerCommand(payload) {
 /** @param {unknown} payload */
 export function playerBuffering(payload) {
   return validated(hasFields(payload, ['buffering']) && typeof payload.buffering === 'boolean', payload);
+}
+
+/** @param {unknown} payload */
+export function memberFile(payload) {
+  return validated(hasFields(payload, ['ready']) && typeof payload.ready === 'boolean', payload);
+}
+
+/** @param {unknown} payload */
+export function localMovie(payload) {
+  if (!hasFields(payload, ['name', 'sizeBytes', 'durationSec']) || typeof payload.name !== 'string'
+    || !Number.isSafeInteger(payload.sizeBytes) || payload.sizeBytes <= 0
+    || !nonnegative(payload.durationSec) || payload.durationSec === 0 || payload.durationSec > 86400) {
+    return { error: 'invalid_payload' };
+  }
+  const name = payload.name.replace(/\p{Cc}/gu, '').trim();
+  return validated(name && [...name].length <= 255, { ...payload, name });
 }

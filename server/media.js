@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { hasFields } from '../shared/protocol.js';
+import { conversionCommand, hasFields } from '../shared/protocol.js';
 import { HttpError } from './http.js';
 import { pausedPlayback } from './store.js';
 
@@ -55,7 +55,7 @@ function run(binary, args, { timeout, signal, capture = false, progress }) {
 }
 
 function conversionMessage(video) {
-  return `This file's video (${video.codec_name}, ${video.profile}, ${video.pix_fmt}) cannot be played in a browser as it is. Convert it on your computer with: ffmpeg -i INPUT -c:v libx264 -crf 18 -preset slow -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart OUTPUT.mp4 then upload OUTPUT.mp4.`;
+  return `This file's video (${video.codec_name}, ${video.profile}, ${video.pix_fmt}) cannot be played in a browser as it is. Convert it on your computer with: ${conversionCommand} then upload OUTPUT.mp4.`;
 }
 
 function subtitleContent(buffer) {
@@ -331,6 +331,22 @@ export function createMedia(config, store, uploads) {
         await store.save(room);
         notify(room);
         return subtitle;
+      });
+    },
+    setLocal(room, { name, sizeBytes, durationSec }) {
+      return uploads.exclusive(room, async () => {
+        await replace(room);
+        if (room.upload) await rm(uploads.part(room), { force: true });
+        delete room.upload;
+        room.movieVersion = (room.movieVersion ?? room.movie?.version ?? 0) + 1;
+        room.movie = {
+          kind: 'local', status: 'ready', version: room.movieVersion, originalName: name, sizeBytes, durationSec,
+        };
+        room.subtitles = [];
+        room.lastActiveAt = Date.now();
+        room.playback = pausedPlayback(room.lastActiveAt, room.playback.version + 1);
+        await store.save(room);
+        notify(room);
       });
     },
     clear(room) {

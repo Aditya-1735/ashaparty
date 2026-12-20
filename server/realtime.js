@@ -1,5 +1,5 @@
 import { Server } from 'socket.io';
-import { chatText, clockPing, events, hasFields, isRoomId, playerBuffering, playerCommand } from '../shared/protocol.js';
+import { chatText, clockPing, events, hasFields, isRoomId, localMovie, memberFile, playerBuffering, playerCommand } from '../shared/protocol.js';
 import { createRoomState } from './roomState.js';
 
 function sameOrigin(request, accept) {
@@ -49,7 +49,7 @@ export function bind(socket, event, validate, handle) {
   });
 }
 
-export function attachRealtime(server, config, store, auth) {
+export function attachRealtime(server, config, store, auth, media) {
   const io = new Server(server, {
     transports: ['websocket'], perMessageDeflate: false, maxHttpBufferSize: 16384,
     pingInterval: 10000, pingTimeout: 10000, allowRequest: sameOrigin,
@@ -82,7 +82,10 @@ export function attachRealtime(server, config, store, auth) {
       if (moviePlayback.get(room)?.movie !== room.movie
         && moviePlayback.get(room)?.version !== room.playback.version) {
         moviePlayback.set(room, { movie: room.movie, version: room.playback.version });
-        for (const member of membersFor(room).values()) member.buffering = false;
+        for (const member of membersFor(room).values()) {
+          member.buffering = false;
+          member.hasFile = false;
+        }
         playback.reset(room);
         presence(room);
       }
@@ -177,6 +180,25 @@ export function attachRealtime(server, config, store, auth) {
       const response = playback.report(room, member, buffering);
       if (before !== member.buffering) presence(room);
       return response;
+    });
+    bind(socket, events.movieSetLocal, localMovie, async movie => {
+      try {
+        await media.setLocal(room, movie);
+        return { ok: true };
+      } catch (error) {
+        if (error.status === 409) return { ok: false, error: error.code };
+        throw error;
+      }
+    });
+    bind(socket, events.memberFile, memberFile, ({ ready }) => {
+      if (room.movie?.kind !== 'local') return { ok: false, error: 'not_local' };
+      if (member.hasFile !== ready) {
+        member.hasFile = ready;
+        if (!ready) member.buffering = false;
+        playback.recheck(room);
+        presence(room);
+      }
+      return { ok: true };
     });
 
     socket.on('disconnect', () => {

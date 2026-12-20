@@ -43,7 +43,7 @@ export async function start(config = readConfig()) {
   await uploads.cleanup();
   const app = createApp(config, store, auth, uploads, media);
   const server = createServer(app);
-  const closeRealtime = attachRealtime(server, config, store, auth);
+  const closeRealtime = attachRealtime(server, config, store, auth, media);
   server.listen(config.port, config.host);
   await once(server, 'listening');
   media.restore();

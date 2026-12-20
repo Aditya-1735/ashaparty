@@ -27,9 +27,11 @@
       <div class="actions">
         <button id="copy-invite" type="button">Copy invite link</button>
         <button id="upload-movie" type="button">Upload movie</button>
+        <button id="set-local" type="button">Use my own file</button>
         <button id="add-subtitles" type="button" hidden>Add subtitles</button>
         <button id="remove-movie" type="button" hidden>Remove movie</button>
         <input id="movie-file" type="file" accept="video/*,.mkv,.avi,.mov,.mp4,.webm" hidden>
+        <input id="local-file" type="file" accept="video/*,.mkv,.avi,.mov,.mp4,.webm" hidden>
       </div>
       <p id="invite-result" role="status" hidden></p>
       <p id="action-error" class="error" role="alert" hidden></p>
@@ -51,6 +53,9 @@
               <label>Audio track <select id="audio-choice" required></select></label>
               <button>Continue</button>
             </form>
+            <button id="load-local" type="button" hidden>Choose local copy</button>
+            <p id="local-warning" class="notice" role="alert" hidden></p>
+            <button id="use-anyway" type="button" hidden>Use anyway</button>
           </section>
           <p id="bandwidth" class="notice" role="status" hidden></p>
           <p id="buffering" class="notice" role="status" hidden></p>

@@ -2,6 +2,7 @@ import { events, isRoomId } from '/shared/protocol.js';
 import { postJson, request, roomForm, showMessage } from './api.js';
 import { createChat } from './chat.js';
 import { createClock } from './clock.js';
+import { createLocalCopy } from './localcopy.js';
 import { createPlayer } from './player.js';
 import { clearUpload, uploadFile } from './upload.js';
 
@@ -20,11 +21,13 @@ const alert = message => showMessage(node('action-error'), message);
 
 let socket;
 let player;
+let local;
 let limits;
 let movie;
 let members = [];
 let currentPlayback;
 let currentTracks = '';
+let currentSubtitles = [];
 let lastFile;
 let uploading = false;
 let diagnostics = debug;
@@ -65,10 +68,12 @@ function showTracks(subtitles) {
 
 function showMovie(nextMovie, subtitles) {
   movie = nextMovie;
+  currentSubtitles = subtitles;
   const status = movie?.status;
   const ready = status === 'ready';
+  const localSource = local.update(movie);
   const showProgress = status === 'uploading' || status === 'processing';
-  node('movie-title').textContent = movie?.originalName ?? 'No movie';
+  node('movie-title').textContent = movie?.kind === 'local' ? `Local copy: ${movie.originalName}` : movie?.originalName ?? 'No movie';
   node('add-subtitles').hidden = !ready;
   node('remove-movie').hidden = !movie;
   movieProgress.hidden = !showProgress;
@@ -79,9 +84,9 @@ function showMovie(nextMovie, subtitles) {
     processing: 'Preparing movie…',
     failed: movie?.error,
   };
-  showMessage(node('movie-note'), status ? notes[status] ?? '' : 'Upload a movie to get started.');
-  moviePanel.hidden = ready;
-  node('player').hidden = !ready;
+  showMessage(node('movie-note'), status ? notes[status] ?? '' : 'Upload a movie or choose a local copy to get started.');
+  node('player').hidden = !ready || (movie.kind === 'local' && !localSource);
+  moviePanel.hidden = !node('player').hidden;
   if (showProgress) movieProgress.value = status === 'uploading' ? movie.uploadedBytes / movie.sizeBytes : movie.progress;
   if (status === 'awaiting_choice') {
     const select = node('audio-choice');
@@ -99,7 +104,8 @@ function showMovie(nextMovie, subtitles) {
   if (!ready) subtitleForm.hidden = true;
   showMessage(node('bandwidth'), movie?.bitrateKbps > 25_000
     ? `High bitrate. Each viewer needs about ${Math.ceil(movie.bitrateKbps * 1.3 / 1000)} Mbps to avoid stalls.` : '');
-  player.setSource(movie, ready && movie.kind === 'server' ? `/media/${id}/movie.mp4?v=${movie.version}` : null);
+  const source = ready && movie.kind === 'server' ? `/media/${id}/movie.mp4?v=${movie.version}` : localSource;
+  player.setSource(movie, source);
   showTracks(subtitles);
   updateMembers(members);
 }
@@ -134,6 +140,13 @@ async function enter() {
   player = createPlayer({
     socket, clock, video, gate: node('join-gate'), join: node('join-movie'), onError: alert, onSample: sample,
   });
+  local = createLocalCopy({
+    socket, currentMovie: () => movie, onError: alert,
+    onSource() {
+      showMovie(movie, currentSubtitles);
+      if (currentPlayback) player.init(currentPlayback);
+    },
+  });
   socket.on('connect', () => showMessage(node('connection'), 'Connected'));
   socket.on('disconnect', () => showMessage(node('connection'), 'Reconnecting…'));
   socket.on('connect_error', error => {
@@ -158,6 +171,7 @@ async function enter() {
     currentPlayback = data.playback;
     showMovie(data.movie, data.subtitles);
     updateMembers(data.members);
+    local.reconnect();
     player.init(data.playback);
   });
   socket.on(events.memberUpdate, ({ members }) => updateMembers(members));

@@ -1,8 +1,10 @@
 import { createServer, connect } from 'node:net';
+import { appendFile, copyFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { fixture, uploadFixture } from '../helpers/media.js';
 import { createRoom } from '../helpers/http.js';
-import { testServer } from '../helpers/server.js';
+import { temporaryData, testServer } from '../helpers/server.js';
 
 let app;
 let source;
@@ -267,4 +269,39 @@ test('reloading midway through a large upload resumes its committed offset', asy
   expect((await resumed).headers()['upload-offset']).toBe(String(offset));
   await ready(a);
   expect(new URL(a.url()).pathname).toBe(`/room/${roomId}`);
+});
+
+test('two viewers play separate local files in sync', async ({ browser }) => {
+  const { a, b } = await browserRoom(browser, { blank: true });
+  const chooser = a.waitForEvent('filechooser');
+  await a.getByRole('button', { name: 'Use my own file' }).click();
+  await (await chooser).setFiles(source);
+  await expect(b.locator('#movie-title')).toHaveText('Local copy: source.mp4');
+  const other = b.waitForEvent('filechooser');
+  await b.getByRole('button', { name: 'Choose local copy' }).click();
+  await (await other).setFiles(source);
+  await unlock(a, b);
+  expect(await video(a).evaluate(element => element.currentSrc)).toMatch(/^blob:/);
+  expect(await video(b).evaluate(element => element.currentSrc)).toMatch(/^blob:/);
+  await play(a);
+  await expect.poll(() => paused(b)).toBe(false);
+  await expect.poll(() => difference(a, b)).toBeLessThan(0.3);
+});
+
+test('a different size warns before loading a mismatched local copy', async ({ browser }) => {
+  const { a, b } = await browserRoom(browser, { blank: true });
+  const mismatch = join(await temporaryData(lifetime), 'different.mp4');
+  await copyFile(source, mismatch);
+  await appendFile(mismatch, Buffer.from([0, 0, 0, 8, 102, 114, 101, 101]));
+  const initial = a.waitForEvent('filechooser');
+  await a.getByRole('button', { name: 'Use my own file' }).click();
+  await (await initial).setFiles(source);
+  const picker = b.waitForEvent('filechooser');
+  await b.getByRole('button', { name: 'Choose local copy' }).click();
+  await (await picker).setFiles(mismatch);
+  await expect(b.locator('#local-warning')).toHaveText('This looks like a different file, so sync may be off');
+  expect(await video(b).evaluate(element => element.currentSrc)).toBe('');
+  await b.getByRole('button', { name: 'Use anyway' }).click();
+  await ready(b);
+  expect(await video(b).evaluate(element => element.currentSrc)).toMatch(/^blob:/);
 });
