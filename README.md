@@ -47,6 +47,8 @@ To update, stop the service, update the checkout, run `npm ci --omit=dev`, then 
 
 ### Private host with Tailscale
 
+See the [Windows setup and connection checks](docs/TAILSCALE.md).
+
 Join the host and the viewer’s device to an authorized tailnet. Bind `HOST` to the host’s Tailscale IP, set `PUBLIC_URL=http://<tailscale-ip>:3000`, and leave `TRUST_PROXY=0`. Start the app and share the private invite link. Check `tailscale status` for a direct connection if streaming stalls.
 
 ## Verification
@@ -75,6 +77,8 @@ Before accepting a VPS deployment, upload a movie of at least 2 GB from the host
 | Transport | Public deployment uses Caddy HTTPS with Node bound to loopback. Verify DNS, the certificate, and the two-person check on the target VPS. |
 
 ## Decisions
+
+- CI runs on Ubuntu with installed Chrome and keeps the HTML browser report on failure.
 
 - `PORT=0` selects an available port for tests.
 - Upload limits use binary units. For example, `MAX_UPLOAD_GB=20` allows 20 GiB.

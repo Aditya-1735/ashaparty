@@ -12,8 +12,11 @@ const cleanup = [];
 const lifetime = { after: callback => cleanup.push(callback) };
 
 test.beforeAll(async () => {
-  app = await testServer(lifetime);
   source = await fixture(lifetime);
+});
+
+test.beforeEach(async () => {
+  app = await testServer(lifetime);
 });
 
 test.afterAll(async () => {
@@ -22,6 +25,7 @@ test.afterAll(async () => {
 
 test.afterEach(async ({ browser }) => {
   await Promise.all(browser.contexts().map(context => context.close()));
+  await app.close();
 });
 
 const video = page => page.locator('#video');
@@ -80,13 +84,14 @@ async function latencyProxy(origin) {
     const timers = new Set();
     function link(from, to) {
       from.on('data', data => {
-        from.pause();
+        // Delay packets in parallel so a burst incurs one network delay.
         const timer = setTimeout(() => {
           timers.delete(timer);
-          if (!to.destroyed) to.write(data, () => from.resume());
+          if (!to.destroyed && !to.write(data)) from.pause();
         }, 150);
         timers.add(timer);
       });
+      to.on('drain', () => from.resume());
       from.on('error', () => to.destroy());
       from.on('end', () => to.end());
       from.on('close', () => {
@@ -164,6 +169,7 @@ test('high latency stays within the drift targets', async ({ browser }) => {
     await pause(a);
     await expect.poll(() => paused(b)).toBe(true);
     await play(a);
+    await expect.poll(() => paused(b)).toBe(false);
     await expect.poll(() => difference(a, b), { timeout: 5000 }).toBeLessThan(0.3);
     const from = await b.evaluate(() => window.__wt.drift.length);
     await expect.poll(() => b.evaluate(() => window.__wt.drift.length), { timeout: 12_000 }).toBeGreaterThanOrEqual(from + 20);
@@ -304,4 +310,15 @@ test('a different size warns before loading a mismatched local copy', async ({ b
   await b.getByRole('button', { name: 'Use anyway' }).click();
   await ready(b);
   expect(await video(b).evaluate(element => element.currentSrc)).toMatch(/^blob:/);
+});
+
+test('invite fallback selects the read-only room link', async ({ browser }) => {
+  const { a, roomId } = await browserRoom(browser, { blank: true, late: true });
+  await a.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+  await a.locator('#copy-invite').click();
+  const field = a.locator('#invite-link');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveJSProperty('readOnly', true);
+  expect(await field.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)))
+    .toBe(`${app.url}/room/${roomId}`);
 });

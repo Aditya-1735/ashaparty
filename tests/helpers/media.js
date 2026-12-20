@@ -36,7 +36,8 @@ export async function fixture(t, kind = 'aac') {
   await exec(process.env.FFMPEG_PATH || 'ffmpeg', [
     '-nostdin', '-hide_banner', '-loglevel', 'error', '-filter_threads', '2', '-y',
     ...input, ...options, '-threads:v', '2', '-preset', 'ultrafast', '-pix_fmt', pixelFormat,
-    '-c:a', kind === 'ac3' ? 'ac3' : 'aac', '-t', '30', path,
+    '-c:a', kind === 'ac3' ? 'ac3' : 'aac', '-t', '30',
+    ...(mkv ? [] : ['-movflags', '-faststart']), path,
   ], { timeout: 90_000 });
   return path;
 }

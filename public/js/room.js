@@ -268,7 +268,11 @@ node('copy-invite').addEventListener('click', async () => {
     await navigator.clipboard.writeText(invite);
     showMessage(node('invite-result'), 'Invite link copied.');
   } catch {
-    showMessage(node('invite-result'), invite);
+    const input = node('invite-link');
+    input.value = invite;
+    input.hidden = false;
+    input.focus();
+    input.select();
   }
 });
 document.addEventListener('keydown', event => {
