@@ -18,10 +18,10 @@ export function event(socket, name, predicate = () => true) {
   });
 }
 
-export function socketFor(t, url, roomId, cookie, origin = url) {
+export function socketFor(t, url, roomId, cookie, origin = url, headers = {}) {
   const socket = io(url, {
     autoConnect: false, reconnection: false, transports: ['websocket'],
-    auth: { roomId }, extraHeaders: { cookie, Origin: origin },
+    auth: { roomId }, extraHeaders: { cookie, Origin: origin, ...headers },
   });
   t.after(() => socket.disconnect());
   return socket;

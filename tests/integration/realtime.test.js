@@ -7,6 +7,23 @@ import { testServer } from '../helpers/server.js';
 
 const ack = (socket, name, payload) => socket.timeout(3000).emitWithAck(name, payload);
 
+test('only a trusted proxy can forward the configured public origin', async t => {
+  const origin = 'https://cinema.example.ts.net';
+  for (const trust of ['0', '1']) {
+    const { url } = await testServer(t, { TRUST_PROXY: trust, PUBLIC_URL: origin });
+    const { roomId, cookie, setCookie } = await createRoom(url);
+    assert.match(setCookie, /; Secure/);
+    for (const candidate of ['https://other.example.ts.net', origin]) {
+      const allowed = trust === '1' && candidate === origin;
+      const socket = socketFor(t, url, roomId, cookie, candidate, { 'X-Forwarded-Host': new URL(candidate).host });
+      const result = event(socket, allowed ? events.roomInit : 'connect_error');
+      socket.connect();
+      await result;
+      assert.equal(socket.connected, allowed);
+    }
+  }
+});
+
 test('room initialization, name collisions, ordered chat and persisted history', async t => {
   const first = await testServer(t);
   const { url } = first;

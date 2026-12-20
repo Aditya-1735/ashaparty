@@ -48,7 +48,7 @@ To update, stop the service, update the checkout, run `npm ci --omit=dev`, then 
 
 ### Private host with Tailscale
 
-See the [Windows setup and connection checks](docs/TAILSCALE.md).
+Use [private HTTPS with Tailscale Serve](scripts/tailscale-serve.md) for clipboard access and Secure cookies. The [Windows HTTP setup](docs/TAILSCALE.md) remains available if a shared viewer cannot open the HTTPS name.
 
 Join the host and the viewer’s device to an authorized tailnet. Bind `HOST` to the host’s Tailscale IP, set `PUBLIC_URL=http://<tailscale-ip>:3000`, and leave `TRUST_PROXY=0`. Start the app and share the private invite link. Check `tailscale status` for a direct connection if streaming stalls.
 
@@ -79,6 +79,8 @@ Before accepting a VPS deployment, upload a movie of at least 2 GB from the host
 
 ## Decisions
 
+- With one trusted proxy, a rewritten WebSocket host is accepted only when the forwarded host and browser origin match the configured public URL.
+
 - The start page and screening room use Latin variable faces from Fontsource Fraunces 5.3.2 and Manrope 5.3.2. Both fonts and their licences ship in `public/fonts`. Set `APP_NAME` to change the wordmark and browser titles.
 - Auto lights dim after five seconds of playback. Decorative details fade to about 35%, while text stays brighter for contrast. Glow samples a tiny canvas four times a second and stops in fullscreen, hidden tabs and reduced motion. Both settings are local to the current viewer.
 - A missing poster never blocks playback. The server extracts a JPEG at 10% of the runtime for new uploads. For local copies, each browser makes its own preview without sending the frame to the server.
@@ -93,6 +95,8 @@ Before accepting a VPS deployment, upload a movie of at least 2 GB from the host
 - Successful room creation returns after the first disk write. Upload offsets become resumable after a complete chunk is written. Room activity and playback changes are saved after 500 ms of quiet or during shutdown.
 
 ## Known limits
+
+- HTTPS access from a second Tailscale device and from a shared node has not been verified. The proxy rate-limit tests use forwarded addresses locally.
 
 - One movie per room. The creator can restrict playback and movie changes to their original browser session. Older rooms keep shared controls. Losing the host cookie in a locked room requires creating another room.
 - Supported uploads are MP4, MOV, MKV, WebM, and AVI with compatible H.264 video. The server copies the video and converts the selected audio to AAC when needed. For unsupported video it provides a local conversion command.

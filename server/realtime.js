@@ -2,11 +2,13 @@ import { Server } from 'socket.io';
 import { canControl, chatText, clockPing, events, hasFields, isRoomId, localMovie, memberFile, playerBuffering, playerCommand } from '../shared/protocol.js';
 import { createRoomState } from './roomState.js';
 
-function sameOrigin(request, accept) {
+function sameOrigin(request, accept, proxyOrigin) {
   const { origin, host } = request.headers;
   const url = typeof origin === 'string' ? URL.parse(origin) : null;
+  const forwarded = request.headers['x-forwarded-host'];
   accept(null, Boolean(url && ['http:', 'https:'].includes(url.protocol)
-    && url.origin === origin && url.host === host?.toLowerCase()));
+    && url.origin === origin && (url.host === host?.toLowerCase()
+      || (origin === proxyOrigin && url.host === forwarded?.toLowerCase()))));
 }
 
 export function slidingLimit(count, windowMs) {
@@ -51,9 +53,11 @@ export function bind(socket, event, validate, handle) {
 }
 
 export function attachRealtime(server, config, store, auth, media) {
+  const proxyOrigin = config.trustProxy && config.publicUrl && new URL(config.publicUrl).origin;
   const io = new Server(server, {
     transports: ['websocket'], perMessageDeflate: false, maxHttpBufferSize: 16384,
-    pingInterval: 10000, pingTimeout: 10000, allowRequest: sameOrigin,
+    pingInterval: 10000, pingTimeout: 10000,
+    allowRequest: (request, accept) => sameOrigin(request, accept, proxyOrigin),
   });
   const rooms = new Map();
   const pending = new Map();
