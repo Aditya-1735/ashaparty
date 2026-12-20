@@ -3,17 +3,27 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Watch Together Room</title>
+  <title>{{APP_NAME}} Room</title>
+  <meta name="theme-color" content="#0b0a0c">
+  <link rel="icon" href="/favicon.svg">
   <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/room.css">
+  <link rel="preload" as="font" type="font/woff2" href="/fonts/fraunces.woff2" crossorigin>
+  <link rel="preload" as="font" type="font/woff2" href="/fonts/manrope.woff2" crossorigin>
   <script defer src="/socket.io/socket.io.js"></script>
   <script type="module" src="/js/room.js"></script>
 </head>
-<body>
+<body class="screening">
+  <canvas id="backdrop" width="160" height="90" aria-hidden="true"></canvas>
   <main class="room-page">
-    <a href="/">Watch Together</a>
     <header class="room-top">
-      <h1>Room <span id="room-code"></span></h1>
+      <h1><a class="wordmark" href="/">{{APP_NAME}}</a></h1>
       <span id="connection" class="chip" role="status" hidden>Reconnecting…</span>
+      <button id="copy-invite" class="ticket" title="Copy invite link" type="button">
+        <span id="room-code"></span>
+        <span id="admit">Admit two</span>
+        <svg aria-hidden="true"><use href="/icons.svg#copy"/></svg>
+      </button>
     </header>
     <p id="room-error" class="error" role="alert" hidden></p>
     <form id="join" hidden>
@@ -24,12 +34,13 @@
       <p class="error" role="alert" hidden></p>
     </form>
     <section id="room" hidden>
-      <div class="actions">
+      <div class="actions" id="actions">
         <label id="lock-label" hidden><input id="host-lock" type="checkbox">Host controls only</label>
         <span id="locked" hidden>Host controls only</span>
-        <button id="copy-invite" type="button">Copy invite link</button>
-        <button id="upload-movie" type="button">Upload movie</button>
-        <button id="set-local" type="button">Use my own file</button>
+        <div id="sources">
+          <button id="upload-movie" type="button"><svg aria-hidden="true"><use href="/icons.svg#upload"/></svg>Upload movie</button>
+          <button id="set-local" type="button"><svg aria-hidden="true"><use href="/icons.svg#film"/></svg>Use my own file</button>
+        </div>
         <button id="add-subtitles" type="button" hidden>Add subtitles</button>
         <button id="remove-movie" type="button" hidden>Remove movie</button>
         <input id="movie-file" type="file" accept="video/*,.mkv,.avi,.mov,.mp4,.webm" hidden>
@@ -51,11 +62,33 @@
         <label>Language <input name="lang" value="en" maxlength="35" required></label>
         <button>Add track</button>
       </form>
-      <div class="room-layout">
+      <div class="room-layout connecting">
         <div class="movie-column">
+          <canvas id="glow" width="32" height="18" aria-hidden="true"></canvas>
+          <header id="showing" hidden>
+            <img id="poster" alt="" hidden>
+            <div><small>Now showing</small><h2 id="feature"></h2></div>
+            <div id="metadata"></div>
+          </header>
           <section id="movie-panel" class="panel">
+            <svg id="projector" aria-hidden="true" viewBox="0 0 380 180" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
+              <defs>
+                <linearGradient id="beam"><stop stop-color="#e0a458" stop-opacity=".32"/><stop offset="1" stop-color="#e0a458" stop-opacity="0"/></linearGradient>
+                <g id="reel">
+                  <circle r="31"/><circle r="27"/><circle r="4"/>
+                  <circle cx="0" cy="-17" r="6"/><circle cx="16" cy="-5" r="6"/><circle cx="10" cy="14" r="6"/><circle cx="-10" cy="14" r="6"/><circle cx="-16" cy="-5" r="6"/>
+                </g>
+              </defs>
+              <path d="M258 94L380 28v139l-122-53Z" fill="url(#beam)" stroke="none"/>
+              <use href="#reel" x="135" y="48"/><use href="#reel" x="199" y="48"/>
+              <path d="M135 79h65M123 141l-8 20h12l10-20m64 0 10 20h12l-8-20M229 93h11l17-9v40l-17-9h-11m11-22v22M113 93h33v34h-33zm50 0h24m-24 6h24m-24 6h24m-24 6h24"/>
+              <rect x="101" y="79" width="128" height="62" rx="9"/><circle cx="210" cy="120" r="7"/>
+              <path d="M45 161h246m-206 6h145M61 59q9 0 9-10 0 10 9 10-9 0-9 10 0-10-9-10Zm211-17q7 0 7-8 0 8 7 8-7 0-7 8 0-8-7-8ZM42 111h8m-4-4v8m258-10h10m-5-5v10"/>
+            </svg>
             <h2 id="movie-title">No movie</h2>
             <p id="movie-note" role="status">Upload a movie to get started.</p>
+            <div id="empty-actions"></div>
+            <div id="steps" hidden><span>Uploading</span><span>Preparing</span><span>Ready</span></div>
             <progress id="movie-progress" max="1" value="0" aria-label="Movie progress" hidden></progress>
             <p id="upload-progress" role="status" hidden></p>
             <button id="retry-upload" type="button" hidden>Retry</button>
@@ -81,29 +114,31 @@
               <button id="mute" type="button">Mute</button>
               <input id="volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume">
               <label>Subtitles <select id="subtitle-choice"></select></label>
+              <label>Lights<select id="lights"><option>Auto</option><option>Always dim</option><option>Off</option></select></label>
+              <button id="ambient" type="button" aria-pressed="true">Glow</button>
               <button id="chat-toggle" type="button" aria-expanded="true">Chat</button>
               <button id="fullscreen" type="button">Fullscreen</button>
             </div>
             <p id="fullscreen-note" role="status" hidden></p>
             <p id="chat-toast" role="status" hidden></p>
             <div id="join-gate" class="join-gate" hidden>
-              <button id="join-movie" type="button">Click to join the movie</button>
+              <button id="join-movie" aria-label="Dim the lights · Click to join the movie" type="button">Dim the lights</button>
             </div>
             <pre id="diagnostics" class="diagnostics" hidden></pre>
           </div>
         </div>
         <aside class="panel sidebar">
           <section>
-            <h2>Members</h2>
+            <h2>In the room</h2>
             <ul id="members"></ul>
           </section>
           <section class="chat">
             <h2>Chat</h2>
-            <ol id="chat-messages" aria-label="Chat messages" role="log"></ol>
+            <ol id="chat-messages" aria-label="Chat messages" aria-live="polite" tabindex="0"></ol>
+            <button id="new-messages" hidden>New messages ↓</button>
             <form id="chat-form">
-              <label for="chat-input">Message</label>
-              <textarea id="chat-input" rows="2" maxlength="1000"></textarea>
-              <button>Send</button>
+              <textarea aria-label="Message" id="chat-input" placeholder="Write a message…" rows="1" maxlength="1000"></textarea>
+              <button aria-label="Send"><svg aria-hidden="true"><use href="/icons.svg#send"/></svg></button>
               <p id="chat-error" class="error" role="alert" hidden></p>
             </form>
           </section>

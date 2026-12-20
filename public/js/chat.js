@@ -6,7 +6,18 @@ export function createChat(socket) {
   const form = document.querySelector('#chat-form');
   const input = document.querySelector('#chat-input');
   const error = document.querySelector('#chat-error');
-  const originalTitle = document.title;
+  let originalTitle = document.title;
+  let viewer;
+  let previous;
+  const more = document.getElementById('new-messages');
+  more.onclick = () => {
+    list.scrollTop = list.scrollHeight;
+    more.hidden = true;
+    input.focus();
+  };
+  list.addEventListener('scroll', () => {
+    if (list.scrollHeight - list.scrollTop - list.clientHeight < 32) more.hidden = true;
+  });
   let unread = 0;
   const seen = new Set();
 
@@ -17,15 +28,23 @@ export function createChat(socket) {
     const item = document.createElement('li');
     item.className = `chat-${data.kind}`;
     if (data.kind === 'user') {
+      item.classList.toggle('own', data.memberId === viewer);
+      item.classList.toggle('grouped', previous === data.memberId);
       const name = document.createElement('strong');
       name.textContent = data.name;
       item.append(name);
     }
+    previous = data.memberId;
+    item.tabIndex = 0;
+    const timestamp = document.createElement('time');
+    timestamp.textContent = new Date(data.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    item.append(timestamp);
     const content = document.createElement('span');
     content.textContent = data.text;
     item.append(content);
     list.append(item);
     if (pinned) list.scrollTop = list.scrollHeight;
+    else if (!historical) more.hidden = false;
     if (!historical && !document.hasFocus()) document.title = `(${++unread}) ${originalTitle}`;
   }
 
@@ -57,7 +76,14 @@ export function createChat(socket) {
 
   socket.on(events.chatMessage, data => message(data));
   return {
-    history(messages) {
+    title(text) {
+      originalTitle = text;
+      document.title = unread ? '(' + unread + ') ' + text : text;
+    },
+    history(messages, memberId) {
+      viewer = memberId;
+      previous = null;
+      more.hidden = true;
       seen.clear();
       list.replaceChildren();
       for (const data of messages) message(data, true);

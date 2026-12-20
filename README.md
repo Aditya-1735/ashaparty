@@ -17,6 +17,7 @@ Copy `.env.example` to `.env` to change settings. Process environment variables 
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
+| `APP_NAME` | `Watch Together` | Wordmark and browser title, up to 80 printable characters. |
 | `PORT` | `3000` | HTTP port. Use `0` to select an available port. |
 | `HOST` | `0.0.0.0` | Bind address. Use `127.0.0.1` behind a local reverse proxy. |
 | `DATA_DIR` | `./data` | Writable directory for rooms, uploads, and the signing secret. |
@@ -77,6 +78,11 @@ Before accepting a VPS deployment, upload a movie of at least 2 GB from the host
 | Transport | Public deployment uses Caddy HTTPS with Node bound to loopback. Verify DNS, the certificate, and the two-person check on the target VPS. |
 
 ## Decisions
+
+- The start page and screening room use Latin variable faces from Fontsource Fraunces 5.3.2 and Manrope 5.3.2. Both fonts and their licences ship in `public/fonts`. Set `APP_NAME` to change the wordmark and browser titles.
+- Auto lights dim after five seconds of playback. Decorative details fade to about 35%, while text stays brighter for contrast. Glow samples a tiny canvas four times a second and stops in fullscreen, hidden tabs and reduced motion. Both settings are local to the current viewer.
+- A missing poster never blocks playback. The server extracts a JPEG at 10% of the runtime for new uploads. For local copies, each browser makes its own preview without sending the frame to the server.
+- To refresh the [room screenshots](docs/design) in PowerShell, set `$env:SAVE_DESIGN='1'` and run `npm run test:e2e -- -g "room design"`. The colour bars come from the generated test movie.
 
 - CI runs on Ubuntu with installed Chrome and keeps the HTML browser report on failure.
 

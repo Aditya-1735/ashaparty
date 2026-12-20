@@ -2,6 +2,7 @@ import { createServer, connect } from 'node:net';
 import { appendFile, copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { AxeBuilder } from '@axe-core/playwright';
 import { fixture, uploadFixture } from '../helpers/media.js';
 import { createRoom } from '../helpers/http.js';
 import { temporaryData, testServer } from '../helpers/server.js';
@@ -361,6 +362,36 @@ test('custom playback, seek release and fullscreen chat', async ({ browser }) =>
   await expect.poll(full).toBe(false);
 });
 
+test('start page supports keyboard invites, reduced motion and a strict CSP', async ({ page }) => {
+  const errors = [];
+  page.on('console', message => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    window.violations = [];
+    document.addEventListener('securitypolicyviolation', event => window.violations.push(event.violatedDirective));
+    Object.defineProperty(navigator, 'clipboard', { value: undefined });
+  });
+  await page.goto(app.url);
+  await page.getByLabel('Room code').fill('ABCD2345');
+  await page.getByLabel('Room code').press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#invite-link')).toHaveValue(app.url + '/room/ABCD2345');
+  expect(await page.locator('#copy-code').evaluate(el => getComputedStyle(el).transitionDuration)).toBe('0s');
+  expect(await page.evaluate(() => window.violations)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('start page has no serious accessibility findings', async ({ browser }) => {
+  // Axe injects its own styles. Exercise the production CSP separately above.
+  const context = await browser.newContext({ bypassCSP: true });
+  const page = await context.newPage();
+  await page.goto(app.url);
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect(violations.filter(item => ['critical', 'serious'].includes(item.impact))).toEqual([]);
+});
+
 test('invite fallback selects the read-only room link', async ({ browser }) => {
   const { a, roomId } = await browserRoom(browser, { blank: true, late: true });
   await a.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
@@ -370,4 +401,126 @@ test('invite fallback selects the read-only room link', async ({ browser }) => {
   await expect(field).toHaveJSProperty('readOnly', true);
   expect(await field.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)))
     .toBe(`${app.url}/room/${roomId}`);
+});
+
+test('room design across movie states', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, bypassCSP: true });
+  const { roomId, cookie } = await createRoom(app.url);
+  const [name, value] = cookie.split('=');
+  await context.addCookies([{ name, value, url: app.url }]);
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  // Hold the following events so even fast machines can inspect each intermediate state.
+  let hold;
+  let socket;
+  let waiting = false;
+  const pending = [];
+  await page.routeWebSocket('**/socket.io/**', ws => {
+    socket = ws;
+    ws.connectToServer().onMessage(message => {
+      if (waiting) pending.push(message);
+      else {
+        ws.send(message);
+        if (hold && String(message).includes('"status":"' + hold + '"')) waiting = true;
+      }
+    });
+  });
+  function resume(next) {
+    waiting = false;
+    hold = next;
+    for (const message of pending.splice(0)) {
+      if (waiting) pending.push(message);
+      else {
+        socket.send(message);
+        if (next && String(message).includes('"status":"' + next + '"')) waiting = true;
+      }
+    }
+  }
+  async function check(state, label = state) {
+    await expect(page.locator('#movie-panel')).toHaveAttribute('data-state', state);
+    await page.evaluate(() => document.fonts.ready);
+    if (process.env.SAVE_DESIGN) {
+      await page.waitForTimeout(650);
+      await page.screenshot({ path: 'docs/design/' + label + '.png' });
+    }
+    const { violations } = await new AxeBuilder({ page }).analyze();
+    expect.soft(violations.filter(v => ['critical','serious'].includes(v.impact))
+      .map(v => [v.id, v.nodes.map(n => n.target)]), label).toEqual([]);
+  }
+  await page.goto(app.url + '/room/' + roomId);
+  await connected(page);
+  const other = await visit(await browser.newContext(), roomId, 'Ria');
+  for (const [sender, text] of [[other,'Ready for movie night?'],[page,'Just grabbing popcorn.'],[page,'Give me a minute.']]) {
+    await sender.locator('#chat-input').fill(text);
+    await sender.locator('#chat-input').press('Enter');
+    await expect(page.locator('#chat-messages')).toContainText(text);
+  }
+  await check('empty');
+  await page.locator('#host-lock').check();
+  await check('empty', 'host-only');
+  await page.locator('#host-lock').uncheck();
+  hold = 'uploading';
+  await uploadFixture(app.url, roomId, cookie, await fixture(lifetime, 'dual'));
+  await check('uploading');
+  resume('processing');
+  await check('processing');
+  resume();
+  await check('awaiting_choice', 'audio-choice');
+  await page.locator('#audio-form button').click();
+  await ready(page);
+  await check('ready', 'ready-paused');
+  await unlock(page, other);
+  await page.locator('#play-toggle').click();
+  await expect(page.locator('body')).toHaveClass(/dim/, { timeout: 9000 });
+  await check('ready', 'ready-playing');
+  await page.locator('#fullscreen').click();
+  await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
+  await expect(page.locator('.sidebar')).toBeHidden();
+  await page.keyboard.press('c');
+  await expect(page.locator('.sidebar')).toBeVisible();
+  await check('ready', 'fullscreen');
+  await page.evaluate(() => document.exitFullscreen());
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(page.locator('#glow')).toBeHidden();
+  await page.locator('#remove-movie').click();
+  await page.locator('[value=confirm]').click();
+  await expect(page.locator('#movie-panel')).toHaveAttribute('data-state','empty');
+  await page.locator('#movie-file').setInputFiles({ name: 'broken.mp4', mimeType: 'video/mp4', buffer: Buffer.from('invalid') });
+  await check('failed');
+  await socket.close();
+  await expect(page.locator('#connection')).toContainText('Reconnecting');
+  if (process.env.SAVE_DESIGN) await page.screenshot({ path: 'docs/design/reconnecting.png', animations: 'disabled' });
+  expect(errors).toEqual([]);
+});
+
+test('ambient glow stays within two percentage points of dropped frames over 30 seconds', async ({ browser }) => {
+  const { a, b } = await browserRoom(browser);
+  const errors = [];
+  for (const page of [a,b]) {
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    await page.evaluate(() => {
+      window.violations = [];
+      document.addEventListener('securitypolicyviolation', e => window.violations.push(e.violatedDirective));
+    });
+  }
+  await unlock(a,b);
+  await b.locator('#ambient').click();
+  await expect(b.locator('#glow')).toBeHidden();
+  await expect(a.locator('#glow')).toBeVisible();
+  await play(a);
+  await expect.poll(() => paused(b)).toBe(false);
+  await a.waitForTimeout(30000);
+  const [on, off] = await Promise.all([a,b].map(async page => {
+    expect(await page.evaluate(() => window.violations)).toEqual([]);
+    return video(page).evaluate(el => {
+      const { droppedVideoFrames, totalVideoFrames } = el.getVideoPlaybackQuality();
+      return { frames: totalVideoFrames, share: droppedVideoFrames / totalVideoFrames };
+    });
+  }));
+  console.log({ on, off });
+  expect(Math.min(on.frames, off.frames)).toBeGreaterThan(700);
+  expect(on.share - off.share).toBeLessThanOrEqual(.02);
+  expect(errors).toEqual([]);
 });

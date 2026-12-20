@@ -16,6 +16,17 @@ function remember(key, value) {
   }
 }
 
+function icon(button, label, symbol) {
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(svg.namespaceURI, 'use');
+  use.setAttribute('href', '/icons.svg#' + symbol);
+  svg.append(use);
+  button.replaceChildren(svg);
+}
+
 function timestamp(seconds) {
   const whole = Math.floor(seconds || 0);
   const hours = Math.floor(whole / 3600);
@@ -51,7 +62,7 @@ export function createControls(video) {
   }
 
   function updatePlay() {
-    play.textContent = video.paused ? 'Play' : 'Pause';
+    icon(play, video.paused ? 'Play' : 'Pause', video.paused ? 'play' : 'pause');
     wake();
   }
   function togglePlay() {
@@ -60,6 +71,9 @@ export function createControls(video) {
     else video.pause();
   }
   play.addEventListener('click', togglePlay);
+  updatePlay();
+  icon(chat, 'Chat', 'chat');
+  icon(fullscreen, 'Fullscreen', 'expand');
   video.addEventListener('play', updatePlay);
   video.addEventListener('pause', updatePlay);
 
@@ -110,7 +124,7 @@ export function createControls(video) {
   video.muted = read('muted', 'false') === 'true';
   function updateVolume() {
     volume.value = video.volume;
-    get('mute').textContent = video.muted ? 'Unmute' : 'Mute';
+    icon(get('mute'), video.muted ? 'Unmute' : 'Mute', video.muted ? 'muted' : 'volume');
     remember('volume', video.volume);
     remember('muted', video.muted);
   }
@@ -148,7 +162,7 @@ export function createControls(video) {
     wake();
   }
   function changed() {
-    fullscreen.textContent = isFull() ? 'Exit fullscreen' : 'Fullscreen';
+    icon(fullscreen, isFull() ? 'Exit fullscreen' : 'Fullscreen', isFull() ? 'collapse' : 'expand');
     showChat(!isFull());
   }
   async function toggleFullscreen() {

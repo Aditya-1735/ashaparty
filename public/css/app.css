@@ -1,8 +1,11 @@
+@import url('/css/tokens.css');
+
 :root {
   color-scheme: dark;
-  font-family: system-ui, sans-serif;
-  background: #13171c;
-  color: #edf2f6;
+  font-family: var(--sans);
+  background: var(--bg);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
 }
 
 body { margin: 0; }
@@ -75,4 +78,127 @@ video { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 78vh; }
 @media (max-width: 799px) {
   main { padding: 1rem; }
   .room-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+button { transition: transform var(--quick), background-color var(--quick); }
+button:active:not(:disabled) { transform: scale(.98); }
+.wordmark { font: 500 var(--title) var(--display); color: var(--text); text-decoration: none; }
+.lobby *, .lobby *::before { box-sizing: border-box; }
+.lobby {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at 50% 20%, #281d13 0%, transparent 54%), var(--bg);
+}
+.lobby main { width: min(100%, 58rem); padding: 2.5rem 1.5rem 3rem; }
+.marquee { text-align: center; margin-bottom: 2.3rem; }
+.cinema { display: block; width: min(100%, 35rem); margin: 0 auto .75rem; color: var(--accent); stroke-width: 1.4; }
+.marquee h1 { font: 450 var(--hero)/1.08 var(--display); letter-spacing: -.052em; margin: 0; overflow-wrap: anywhere; }
+.marquee p { color: var(--text-muted); font-size: var(--body); margin: .65rem 0 0; }
+.lobby .forms { gap: 1.5rem; }
+.lobby form {
+  min-width: 0;
+  background: var(--bg-raised);
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  padding: clamp(1.25rem, 2.4vw, 2rem);
+  gap: 1.1rem;
+}
+.lobby h2 {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+  font: 450 var(--title)/1.25 var(--display);
+  letter-spacing: -.035em;
+  margin: 0;
+}
+.lobby :is(h2, button) svg {
+  width: 1.35rem;
+  height: 1.35rem;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+.lobby h2 svg { color: var(--accent); width: 1.7rem; height: 1.7rem; }
+.lobby .intro {
+  display: flex;
+  align-items: center;
+  min-height: 4.5rem;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 1rem;
+  line-height: 1.65;
+}
+.lobby label { font-size: var(--small); font-weight: 600; gap: .5rem; min-width: 0; }
+.lobby input {
+  font: 500 1rem var(--sans);
+  width: 100%;
+  height: 3rem;
+  padding: 0 .9rem;
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.lobby input::placeholder { color: #aaa096; opacity: 1; }
+.lobby button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .75rem;
+  width: 100%;
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  color: var(--accent-ink);
+  font: 750 1rem var(--sans);
+  margin-top: .5rem;
+  min-height: 3.15rem;
+}
+.lobby #create button:hover { background: #f3ba73; }
+.lobby #join button { background: transparent; color: var(--accent); }
+.lobby #join button:hover:not(:disabled) { background: #37291e; }
+.ticket {
+  display: flex;
+  background: #33261a;
+  border-radius: 10px;
+  min-height: 4.5rem;
+  mask: radial-gradient(circle at left, transparent 6px, black 7px) left / 51% 100% no-repeat,
+        radial-gradient(circle at right, transparent 6px, black 7px) right / 51% 100% no-repeat;
+}
+.ticket label { padding: .5rem 1.15rem; color: var(--accent); gap: 0; flex: 1; }
+.lobby .ticket input {
+  padding: 0;
+  color: var(--text);
+  text-transform: uppercase;
+  letter-spacing: .12em;
+  font: 500 clamp(1rem, 2vw, 1.45rem) var(--display);
+  height: 2rem;
+  background: transparent;
+  border: 0;
+  border-radius: 2px;
+}
+.ticket:focus-within { box-shadow: inset 0 0 0 2px var(--accent); }
+.lobby .ticket input::placeholder { color: #baa183; }
+#join #copy-code {
+  margin: 0;
+  width: 6.5rem;
+  padding: .45rem;
+  border: 0;
+  border-left: 1px dashed #96764d;
+  border-radius: 0;
+  flex-direction: column;
+  font-size: .65rem;
+  text-transform: uppercase;
+  letter-spacing: .12em;
+  gap: .3rem;
+  opacity: 1;
+}
+#copy-code:focus-visible { outline-offset: -4px; }
+.lobby .error { color: var(--danger); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
 }

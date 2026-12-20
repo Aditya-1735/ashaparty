@@ -3,27 +3,62 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Watch Together</title>
+  <title>{{APP_NAME}}</title>
+  <meta name="theme-color" content="#0b0a0c">
+  <link rel="icon" href="/favicon.svg">
+  <link rel="preload" as="font" type="font/woff2" href="/fonts/fraunces.woff2" crossorigin>
+  <link rel="preload" as="font" type="font/woff2" href="/fonts/manrope.woff2" crossorigin>
   <link rel="stylesheet" href="/css/app.css">
   <script type="module" src="/js/home.js"></script>
 </head>
-<body>
+<body class="lobby">
   <main>
-    <h1>Watch Together</h1>
+    <header class="marquee">
+      <svg class="cinema" viewBox="0 0 640 150" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+        <defs>
+          <path id="star" d="M0-5Q0 0 4 0Q0 0 0 5Q0 0-4 0Q0 0 0-5Z" fill="currentColor"/>
+          <g id="seat" fill="#1d1714">
+            <path d="M-35 43Q-34 36-37 12Q-38 2-30 0Q0-6 30 0Q38 2 37 12Q34 36 35 43"/>
+            <path d="M-30 40L-33 11Q-34 6-28 4Q0-1 28 4Q34 6 33 11L30 40M-36 42h72"/>
+            <path d="M-39 43V30q0-4 4-4h3q4 0 4 4v13m56 0V30q0-4 4-4h3q4 0 4 4v13"/>
+          </g>
+          <linearGradient id="horizon"><stop stop-color="#df9f51" stop-opacity="0"/><stop offset=".5" stop-color="#df9f51"/><stop offset="1" stop-color="#df9f51" stop-opacity="0"/></linearGradient>
+        </defs>
+        <path stroke="url(#horizon)" d="M10 139H630M72 144H568M70 134Q320-103 570 134M103 134Q320-80 537 134"/>
+        <path opacity=".7" d="M195 98V36Q320 12 445 36V98M201 96V41Q320 18 439 41V96"/>
+        <path d="M201 90l30-17 15 7 34-21 35 22 18-8 17 7 37-23 31 23 21-12M201 96l47-11 12 2 22-13 23 10 23 3 26-5 19-5 24 8 24-7 18 8M268 67l9 1 3-5 4 6 9-2m81-1 11-1 2-4 5 8 5-4"/>
+        <path fill="currentColor" d="M343 38a14 14 0 1 0 13 20 15 15 0 0 1-13-20Z"/>
+        <g fill="currentColor" stroke="none"><circle cx="231" cy="61" r="1"/><circle cx="292" cy="41" r="1"/><circle cx="368" cy="58" r="1"/><circle cx="393" cy="44" r="1.3"/><circle cx="420" cy="64" r="1"/><circle cx="303" cy="59" r="1.2"/><circle cx="260" cy="47" r="1.3"/></g>
+        <use href="#star" x="251" y="62"/><use href="#star" x="317" y="46"/><use href="#star" x="414" y="50"/>
+        <use href="#star" x="137" y="52"/><use href="#star" x="494" y="44"/><use href="#star" x="568" y="94"/><use href="#star" x="87" y="86"/>
+        <g opacity=".45"><use href="#seat" transform="translate(156 111) scale(.65)"/><use href="#seat" transform="translate(210 111) scale(.65)"/><use href="#seat" transform="translate(430 111) scale(.65)"/><use href="#seat" transform="translate(484 111) scale(.65)"/></g>
+        <use href="#seat" x="279" y="96"/><use href="#seat" x="361" y="96"/>
+      </svg>
+      <h1>{{APP_NAME}}</h1>
+      <p>A private cinema for two, wherever you are.</p>
+    </header>
     <div class="forms">
       <form id="create">
-        <h2>Create room</h2>
-        <label>Name <input name="name" maxlength="24" required></label>
-        <label>Password <input type="password" name="password" minlength="6" maxlength="128" required></label>
-        <button>Create room</button>
+        <h2><svg aria-hidden="true"><use href="/icons.svg#film"/></svg>Create a room</h2>
+        <p class="intro">Pick a name and password. You’ll get a private link to share with your guest.</p>
+        <label>Name <input name="name" autocomplete="nickname" placeholder="Your name" maxlength="24" required></label>
+        <label>Password <input type="password" name="password" autocomplete="new-password" placeholder="At least 6 characters" minlength="6" maxlength="128" required></label>
+        <button>Create room <svg aria-hidden="true"><use href="/icons.svg#arrow"/></svg></button>
         <p class="error" role="alert" hidden></p>
       </form>
       <form id="join">
-        <h2>Join room</h2>
-        <label>Room code <input name="code" minlength="8" maxlength="8" required></label>
-        <label>Name <input name="name" maxlength="24" required></label>
-        <label>Password <input type="password" name="password" minlength="6" maxlength="128" required></label>
-        <button>Join room</button>
+        <h2><svg aria-hidden="true"><use href="/icons.svg#ticket"/></svg>Join a room</h2>
+        <div class="ticket">
+          <label>Room code <input name="code" placeholder="XXXXXXXX" autocomplete="off" spellcheck="false" minlength="8" maxlength="8" required></label>
+          <button id="copy-code" type="button" disabled aria-labelledby="ticket-action ticket-description">
+            <svg aria-hidden="true"><use href="/icons.svg#copy"/></svg><span id="ticket-action">Admit two</span>
+            <span hidden id="ticket-description">Copy invite link</span>
+          </button>
+        </div>
+        <input id="invite-link" aria-label="Invite link" readonly hidden>
+        <label>Name <input name="name" autocomplete="nickname" placeholder="Your name" maxlength="24" required></label>
+        <label>Password <input type="password" name="password" autocomplete="current-password" placeholder="Room password" minlength="6" maxlength="128" required></label>
+        <button>Join room <svg aria-hidden="true"><use href="/icons.svg#arrow"/></svg></button>
         <p class="error" role="alert" hidden></p>
       </form>
     </div>

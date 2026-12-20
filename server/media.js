@@ -153,6 +153,18 @@ export function createMedia(config, store, uploads) {
       });
 
       const result = await probe(temporary, signal);
+      const poster = join(store.roomDir(room), 'poster.jpg');
+      let hasPoster = false;
+      try {
+        await runMediaProcess(config.ffmpeg, [
+          '-nostdin', '-v', 'error', '-y', '-ss', String(result.duration / 10), '-i', temporary,
+          '-frames:v', '1', '-vf', "scale='min(1280,iw)':-2", '-q:v', '3', poster,
+        ], { timeout, signal });
+        hasPoster = (await stat(poster)).size > 0;
+      } catch (error) {
+        if (signal.aborted) throw error;
+        console.warn('Could not extract the movie poster');
+      }
       const { size: sizeBytes } = await stat(temporary);
       const subtitles = [];
       const textStreams = streams.filter(stream => stream.codec_type === 'subtitle' && textCodecs.has(stream.codec_name));
@@ -180,7 +192,7 @@ export function createMedia(config, store, uploads) {
         kind: 'server', status: 'ready', version: room.movieVersion, originalName: name,
         sizeBytes, durationSec: result.duration, bitrateKbps: sizeBytes * 8 / result.duration / 1000,
         width: result.video.width, height: result.video.height, videoCodec: result.video.codec_name,
-        audioCodec: result.audio[0]?.codec_name ?? null,
+        audioCodec: result.audio[0]?.codec_name ?? null, hasPoster,
       };
       room.subtitles = subtitles;
       room.playback = pausedPlayback(Date.now(), room.playback.version + 1);
@@ -258,6 +270,7 @@ export function createMedia(config, store, uploads) {
     const output = moviePath(room);
     await Promise.all([
       rm(output, { force: true }), rm(`${output}.tmp`, { force: true }),
+      rm(join(store.roomDir(room), 'poster.jpg'), { force: true }),
       rm(subsDir(room), { recursive: true, force: true }),
     ]);
   }

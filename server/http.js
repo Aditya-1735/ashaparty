@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { basename, dirname, join } from 'node:path';
 import express from 'express';
@@ -93,8 +94,17 @@ export function createApp(config, store, auth, uploads, media) {
     validateQuery(req);
     res.json({ ok: true });
   });
-  app.get('/', (_req, res) => res.sendFile('index.html', { root: publicDir }));
-  app.get('/room/:id', (_req, res) => res.sendFile('room.html', { root: publicDir }));
+  const name = config.appName.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  function page(filename) {
+    const html = readFileSync(join(publicDir, filename), 'utf8').replaceAll('{{APP_NAME}}', () => name);
+    return (_req, res) => res.type('html').send(html);
+  }
+  app.get('/', page('index.html'));
+  app.get('/room/:id', page('room.html'));
+  app.use('/fonts', express.static(join(publicDir, 'fonts')));
+  for (const asset of ['icons.svg', 'favicon.svg']) {
+    app.get('/' + asset, (_req, res) => res.sendFile(asset, { root: publicDir }));
+  }
   app.use('/shared', express.static(sharedDir));
   app.use('/js', express.static(join(publicDir, 'js')));
   app.use('/css', express.static(join(publicDir, 'css')));
@@ -181,6 +191,14 @@ export function createApp(config, store, auth, uploads, media) {
     res.status(204).end();
   });
 
+  app.get('/media/:id/poster.jpg', requireId, requireMember, noBody, (req, res) => {
+    validateQuery(req);
+    const room = res.locals.room;
+    if (!room.movie?.hasPoster || room.movie.status !== 'ready' || room.movie.kind !== 'server') {
+      throw new HttpError(404, 'poster_not_found', 'Poster unavailable.');
+    }
+    res.set('Cache-Control', 'private, no-store').sendFile('poster.jpg', { root: store.roomDir(room) });
+  });
   app.get('/media/:id/movie.mp4', requireId, requireMember, noBody, (req, res) => {
     validateQuery(req, ['v']);
     if (typeof req.query.v !== 'string' || !/^\d+$/.test(req.query.v) || !Number.isSafeInteger(Number(req.query.v))) {

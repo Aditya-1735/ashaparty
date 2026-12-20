@@ -5,6 +5,7 @@ import { createClock } from './clock.js';
 import { createControls } from './controls.js';
 import { createLocalCopy } from './localcopy.js';
 import { createPlayer } from './player.js';
+import { stage } from './stage.js';
 import { clearUpload, uploadFile } from './upload.js';
 
 const id = location.pathname.split('/')[2]?.toUpperCase();
@@ -23,6 +24,7 @@ const alert = message => showMessage(node('action-error'), message);
 
 let socket;
 let player;
+let chat;
 let local;
 let limits;
 let movie;
@@ -88,12 +90,32 @@ function updateMembers(nextMembers) {
     const item = document.createElement('li');
     const loading = member.buffering ? ' · loading' : '';
     const missing = movie?.kind === 'local' && !member.hasFile ? ' · no file' : '';
-    item.textContent = `${member.name}${loading}${missing} · ${member.rttMs} ms`;
+    const avatar = document.createElement('span');
+    const hash = [...member.memberId].reduce((n, c) => (31 * n + c.charCodeAt(0)) >>> 0, 0);
+    avatar.className = 'avatar hue-' + hash % 6;
+    avatar.classList.toggle('loading', member.buffering);
+    avatar.classList.toggle('missing', Boolean(missing));
+    avatar.setAttribute('aria-hidden', 'true');
+    avatar.textContent = member.name.split(/\s+/).slice(0, 2).map(part => [...part][0]).join('').toUpperCase();
+    const latency = document.createElement('span');
+    const quality = member.rttMs < 80 ? 'Good' : member.rttMs < 200 ? 'Fair' : 'Poor';
+    latency.className = 'latency ' + quality;
+    latency.textContent = quality + ' · ' + member.rttMs + ' ms';
+    const name = document.createElement('span');
+    name.textContent = member.name + loading + missing;
+    item.append(avatar, name, latency);
     if (member.memberId === settings.hostId) {
       const badge = document.createElement('span');
-      badge.className = 'chip';
-      badge.textContent = 'Host';
-      item.append(' ', badge);
+      badge.className = 'host';
+      badge.title = 'Host';
+      badge.setAttribute('role', 'img');
+      badge.setAttribute('aria-label', 'Host');
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      const use = document.createElementNS(svg.namespaceURI, 'use');
+      use.setAttribute('href', '/icons.svg#crown');
+      svg.append(use);
+      badge.append(svg);
+      name.append(badge);
     }
     return item;
   }));
@@ -122,7 +144,14 @@ function showMovie(nextMovie, subtitles) {
   const ready = status === 'ready';
   const localSource = local.update(movie);
   const showProgress = status === 'uploading' || status === 'processing';
-  node('movie-title').textContent = movie?.kind === 'local' ? `Local copy: ${movie.originalName}` : movie?.originalName ?? 'No movie';
+  node('movie-title').textContent = movie?.kind === 'local' ? `Local copy: ${movie.originalName}` : movie?.originalName ?? 'The room is quiet.';
+  moviePanel.dataset.state = status || 'empty';
+  node('projector').toggleAttribute('hidden', Boolean(movie));
+  const destination = movie ? node('actions') : node('empty-actions');
+  if (node('sources').parentElement !== destination) destination.prepend(node('sources'));
+  node('steps').hidden = !showProgress;
+  if (!showProgress) showMessage(node('upload-progress'), '');
+  node('retry-upload').hidden = status !== 'failed';
   node('add-subtitles').hidden = !ready;
   node('remove-movie').hidden = !movie;
   movieProgress.hidden = !showProgress;
@@ -133,7 +162,7 @@ function showMovie(nextMovie, subtitles) {
     processing: 'Preparing movie…',
     failed: movie?.error,
   };
-  showMessage(node('movie-note'), status ? notes[status] ?? '' : 'Upload a movie or choose a local copy to get started.');
+  showMessage(node('movie-note'), status ? notes[status] ?? '' : 'Drop a movie here or choose a file to watch together.');
   node('player').hidden = !ready || (movie.kind === 'local' && !localSource);
   moviePanel.hidden = !node('player').hidden;
   if (showProgress) movieProgress.value = status === 'uploading' ? movie.uploadedBytes / movie.sizeBytes : movie.progress;
@@ -155,6 +184,7 @@ function showMovie(nextMovie, subtitles) {
     ? `High bitrate. Each viewer needs about ${Math.ceil(movie.bitrateKbps * 1.3 / 1000)} Mbps to avoid stalls.` : '');
   const source = ready && movie.kind === 'server' ? `/media/${id}/movie.mp4?v=${movie.version}` : localSource;
   player.setSource(movie, source);
+  chat.title(stage(movie, source, id));
   showTracks(subtitles);
   updateMembers(members);
 }
@@ -185,7 +215,7 @@ async function enter() {
 
   socket = window.io({ autoConnect: false, transports: ['websocket'], auth: { roomId: id } });
   const clock = createClock(socket);
-  const chat = createChat(socket);
+  chat = createChat(socket);
   socket.on(events.chatMessage, toast);
   player = createPlayer({
     socket, clock, video, gate: node('join-gate'), join: node('join-movie'), onError: alert, onSample: sample,
@@ -197,8 +227,14 @@ async function enter() {
       if (currentPlayback) player.init(currentPlayback);
     },
   });
-  socket.on('connect', () => showMessage(node('connection'), 'Connected'));
-  socket.on('disconnect', () => showMessage(node('connection'), 'Reconnecting…'));
+  socket.on('connect', () => {
+    node('connection').classList.remove('offline');
+    showMessage(node('connection'), 'Connected');
+  });
+  socket.on('disconnect', () => {
+    node('connection').classList.add('offline');
+    showMessage(node('connection'), 'Reconnecting…');
+  });
   socket.on('connect_error', error => {
     if (error.message === 'room_full') alert('This room is full.');
     if (error.message === 'unauthorized') {
@@ -223,7 +259,8 @@ async function enter() {
   socket.on(events.roomInit, data => {
     viewerId = data.you.memberId;
     clock.seed(data.serverNow);
-    chat.history(data.chat);
+    document.querySelector('.room-layout').classList.remove('connecting');
+    chat.history(data.chat, viewerId);
     currentPlayback = data.playback;
     showMovie(data.movie, data.subtitles);
     updateMembers(data.members);
@@ -272,6 +309,20 @@ async function startUpload(file) {
   }
 }
 
+document.addEventListener('dragover', event => {
+  if (!event.dataTransfer.types.includes('Files')) return;
+  event.preventDefault();
+  moviePanel.classList.add('dragging');
+});
+document.addEventListener('dragleave', event => {
+  if (!event.relatedTarget) moviePanel.classList.remove('dragging');
+});
+document.addEventListener('drop', event => {
+  event.preventDefault();
+  moviePanel.classList.remove('dragging');
+  const file = event.dataTransfer.files[0];
+  if (file && socket?.connected && !node('upload-movie').disabled) confirmChange(() => startUpload(file));
+});
 node('upload-movie').addEventListener('click', () => confirmChange(() => movieInput.click()));
 movieInput.addEventListener('change', () => {
   startUpload(movieInput.files[0]);
@@ -321,7 +372,13 @@ node('copy-invite').addEventListener('click', async () => {
   const invite = new URL(`/room/${id}`, location.origin).href;
   try {
     await navigator.clipboard.writeText(invite);
-    showMessage(node('invite-result'), 'Invite link copied.');
+    node('admit').textContent = 'Copied';
+    const use = node('copy-invite').querySelector('use');
+    use.setAttribute('href', '/icons.svg#check');
+    setTimeout(() => {
+      node('admit').textContent = 'Admit two';
+      use.setAttribute('href', '/icons.svg#copy');
+    }, 2000);
   } catch {
     const input = node('invite-link');
     input.value = invite;

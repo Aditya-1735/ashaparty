@@ -1,0 +1,35 @@
+@font-face {
+  font-family: Fraunces;
+  src: url('/fonts/fraunces.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: Manrope;
+  src: url('/fonts/manrope.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
+:root {
+  color-scheme: dark;
+  --bg: #0b0a0c;
+  --bg-raised: #161416;
+  --surface: #1e1b1e;
+  --hairline: rgb(255 240 220 / 14%);
+  --border: #81756b;
+  --text: #f3ece3;
+  --text-muted: #b7aca1;
+  --accent: #e0a458;
+  --accent-ink: #1b1206;
+  --danger: #e5736b;
+  --ok: #7fb98a;
+  --display: Fraunces, Georgia, serif;
+  --sans: Manrope, system-ui, sans-serif;
+  --small: clamp(.8rem, 1vw, .9rem);
+  --body: clamp(1rem, 1.15vw, 1.125rem);
+  --title: clamp(1.56rem, 2.3vw, 1.95rem);
+  --hero: clamp(2.44rem, 5vw, 4.77rem);
+  --quick: 140ms ease-out;
+  --panel: 240ms ease-out;
+  --scene: 600ms ease-out;
+}

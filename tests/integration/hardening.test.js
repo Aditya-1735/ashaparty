@@ -8,6 +8,15 @@ import { createRoom, json, password } from '../helpers/http.js';
 import { testServer } from '../helpers/server.js';
 import { connect, event } from '../helpers/socket.js';
 
+test('app name is escaped in both page titles and wordmarks', async t => {
+  const { url } = await testServer(t, { APP_NAME: '<b>x</b>' });
+  for (const path of ['/', '/room/ABCD2345']) {
+    const html = await (await fetch(url + path)).text();
+    assert.equal(html.includes('<b>x</b>'), false);
+    assert.equal(html.split('&lt;b&gt;x&lt;/b&gt;').length, 3);
+  }
+});
+
 test('page CSP and create limits use the expected security settings', async t => {
   const { url } = await testServer(t, { TRUST_PROXY: '1', PUBLIC_URL: 'https://watch.example.com' });
   const page = await fetch(url);

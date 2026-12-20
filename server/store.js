@@ -63,6 +63,7 @@ export async function openStore(dataDir) {
     }
     if (room.id !== entry.name) throw new Error('Room record does not match its directory');
     room.hostId ??= null;
+    if (room.movie) room.movie.hasPoster ??= false;
     room.controls = room.hostId && room.controls === 'host' ? 'host' : 'everyone';
     room.playback = pausedPlayback(Date.now(), room.playback.version, room.playback.position);
     rooms.set(room.id, room);

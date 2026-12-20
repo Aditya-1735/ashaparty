@@ -34,6 +34,16 @@ test('AAC MP4 is remuxed with fast start and authenticated byte ranges', async t
   const outside = await fetch(video, { headers: { cookie, Range: `bytes=${bytes.length}-` } });
   assert.equal(outside.status, 416);
   assert.equal((await fetch(video)).status, 401);
+  const poster = `${url}/media/${roomId}/poster.jpg`;
+  assert.equal(movie.hasPoster, true);
+  assert.equal((await fetch(poster)).status, 401);
+  const image = await fetch(poster, { headers: { cookie } });
+  assert.equal(image.headers.get('content-type'), 'image/jpeg');
+  const file = join(moviePath, '..', 'poster.jpg');
+  const [frame] = await probe(file);
+  assert.ok(frame.width <= 1280 && frame.codec_name === 'mjpeg');
+  assert.ok((await fetch(`${url}/api/rooms/${roomId}/movie`, { method: 'DELETE', headers: { cookie } })).ok);
+  await assert.rejects(readFile(file), { code: 'ENOENT' });
 });
 
 test('AC-3 is converted to AAC while preserving the number of video frames', async t => {

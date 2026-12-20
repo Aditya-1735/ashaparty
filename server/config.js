@@ -30,11 +30,16 @@ export function readConfig(env = process.env) {
     throw new Error('LOG_LEVEL must be error, warn, info or debug');
   }
   const cookieSecret = env.COOKIE_SECRET || '';
+  const appName = nonempty('APP_NAME', 'Watch Together').trim();
+  if (/\p{Cc}/u.test(appName) || [...appName].length > 80) {
+    throw new Error('APP_NAME must be at most 80 printable characters');
+  }
   if (cookieSecret && Buffer.byteLength(cookieSecret) < 32) {
     throw new Error('COOKIE_SECRET must be at least 32 bytes when set');
   }
 
   return {
+    appName,
     port: integer('PORT', 3000, 0, 65535),
     host: nonempty('HOST', '0.0.0.0'),
     dataDir: resolve(nonempty('DATA_DIR', './data')),

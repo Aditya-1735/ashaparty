@@ -22,7 +22,7 @@ export function showMessage(element, text) {
 }
 
 export function roomForm(form, action) {
-  const button = form.querySelector('button');
+  const button = form.querySelector('button:not([type="button"])');
   const error = form.querySelector('.error');
   form.addEventListener('submit', async event => {
     event.preventDefault();
