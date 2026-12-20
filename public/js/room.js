@@ -2,6 +2,7 @@ import { canControl, events, isRoomId } from '/shared/protocol.js';
 import { postJson, request, roomForm, showMessage } from './api.js';
 import { createChat } from './chat.js';
 import { createClock } from './clock.js';
+import { createControls } from './controls.js';
 import { createLocalCopy } from './localcopy.js';
 import { createPlayer } from './player.js';
 import { clearUpload, uploadFile } from './upload.js';
@@ -12,6 +13,7 @@ const node = id => document.getElementById(id);
 const joinForm = node('join');
 const debug = new URLSearchParams(location.search).get('debug') === '1';
 const video = node('video');
+const toast = createControls(video);
 const moviePanel = node('movie-panel');
 const movieProgress = node('movie-progress');
 const audioForm = node('audio-form');
@@ -43,7 +45,8 @@ function permissions() {
   for (const button of [node('set-local'), node('retry-upload'), node('remove-movie'), audioForm.querySelector('button')]) {
     button.disabled = locked;
   }
-  video.controls = !locked;
+  node('play-toggle').disabled = locked;
+  node('seek').disabled = locked;
 }
 
 node('host-lock').addEventListener('change', async event => {
@@ -183,6 +186,7 @@ async function enter() {
   socket = window.io({ autoConnect: false, transports: ['websocket'], auth: { roomId: id } });
   const clock = createClock(socket);
   const chat = createChat(socket);
+  socket.on(events.chatMessage, toast);
   player = createPlayer({
     socket, clock, video, gate: node('join-gate'), join: node('join-movie'), onError: alert, onSample: sample,
   });

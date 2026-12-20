@@ -70,7 +70,22 @@
           <p id="bandwidth" class="notice" role="status" hidden></p>
           <p id="buffering" class="notice" role="status" hidden></p>
           <div id="player" class="player" hidden>
-            <video id="video" controls preload="auto" playsinline></video>
+            <video id="video" preload="auto" playsinline></video>
+            <div class="controls">
+              <button id="play-toggle" type="button">Play</button>
+              <div class="timeline">
+                <div id="buffered" aria-hidden="true"></div>
+                <input id="seek" aria-label="Seek" type="range" role="slider" min="0" max="1" step="0.1" value="0" aria-valuenow="0" aria-valuetext="0:00">
+              </div>
+              <span id="position">0:00</span>
+              <button id="mute" type="button">Mute</button>
+              <input id="volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume">
+              <label>Subtitles <select id="subtitle-choice"></select></label>
+              <button id="chat-toggle" type="button" aria-expanded="true">Chat</button>
+              <button id="fullscreen" type="button">Fullscreen</button>
+            </div>
+            <p id="fullscreen-note" role="status" hidden></p>
+            <p id="chat-toast" role="status" hidden></p>
             <div id="join-gate" class="join-gate" hidden>
               <button id="join-movie" type="button">Click to join the movie</button>
             </div>

@@ -1,6 +1,6 @@
 # Watch Together
 
-Watch a movie in sync in a password-protected room. Upload one copy for everyone to stream, or have each viewer select a local copy. Rooms share playback, chat, and presence. The browser uses its native video controls.
+Watch a movie in sync in a password-protected room. Upload one copy for everyone to stream, or have each viewer select a local copy. Rooms share playback, chat, and presence.
 
 ## Local setup
 
@@ -91,6 +91,6 @@ Before accepting a VPS deployment, upload a movie of at least 2 GB from the host
 - One movie per room. The creator can restrict playback and movie changes to their original browser session. Older rooms keep shared controls. Losing the host cookie in a locked room requires creating another room.
 - Supported uploads are MP4, MOV, MKV, WebM, and AVI with compatible H.264 video. The server copies the video and converts the selected audio to AAC when needed. For unsupported video it provides a local conversion command.
 - Local-copy mode requires selecting a file after each page reload. Size and duration help identify a mismatch. Each viewer needs a copy their browser can play.
-- Native fullscreen leaves chat on the room page. Phones are outside the automated browser suite.
+- Press F for fullscreen, C for chat, M for mute and Space or K to play or pause. Arrow keys seek five seconds and J or L seek ten. Volume and subtitles are local preferences. On devices limited to native video fullscreen, chat stays on the room page.
 - Allow at least 2.2 times the movie size in free disk space. Each viewer needs about 1.3 times the media bitrate in downstream bandwidth. The server sends one stream per viewer.
 - Uploaded subtitle files support UTF-8 SRT and WebVTT. Embedded image subtitles are skipped. Room and upload cleanup run at startup and hourly.

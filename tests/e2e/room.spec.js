@@ -330,6 +330,37 @@ test('host lock updates guests live and Cancel preserves the movie', async ({ br
   await expect(b.locator('#remove-movie')).toBeEnabled();
 });
 
+test('custom playback, seek release and fullscreen chat', async ({ browser }) => {
+  const { a, b } = await browserRoom(browser);
+  await unlock(a, b);
+  await a.locator('#play-toggle').click();
+  await expect.poll(() => paused(b)).toBe(false);
+  await expect.poll(() => difference(a, b)).toBeLessThan(0.3);
+  const slider = await a.locator('#seek').boundingBox();
+  await a.mouse.move(slider.x + slider.width * 0.65, slider.y + slider.height / 2);
+  await a.mouse.down();
+  expect(await position(a)).toBeLessThan(10);
+  await a.mouse.up();
+  await expect.poll(() => position(b)).toBeGreaterThan(15);
+  await expect.poll(() => difference(a, b)).toBeLessThan(0.3);
+  await a.locator('#fullscreen').click();
+  const full = () => a.evaluate(() => document.fullscreenElement === document.querySelector('.room-layout'));
+  await expect.poll(full).toBe(true);
+  await expect(a.locator('.sidebar')).toBeHidden();
+  await a.keyboard.press('c');
+  await a.locator('#chat-input').pressSequentially('fmc');
+  expect(await full()).toBe(true);
+  expect(await video(a).evaluate(el => el.muted)).toBe(false);
+  await a.locator('#chat-input').press('Enter');
+  await expect(b.locator('#chat-messages')).toContainText('fmc');
+  await a.locator('#chat-toggle').click();
+  await b.locator('#chat-input').fill('A reply');
+  await b.locator('#chat-input').press('Enter');
+  await expect(a.locator('#chat-toast')).toContainText('A reply');
+  await a.keyboard.press('Escape');
+  await expect.poll(full).toBe(false);
+});
+
 test('invite fallback selects the read-only room link', async ({ browser }) => {
   const { a, roomId } = await browserRoom(browser, { blank: true, late: true });
   await a.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));

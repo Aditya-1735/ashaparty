@@ -49,6 +49,29 @@ video { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 78vh; }
 #chat-form, #audio-form { background: transparent; padding: .75rem 0 0; border: 0; }
 #action-error { margin-bottom: .75rem; }
 
+.controls { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; padding: .7rem; background: #10161fee; font-variant-numeric: tabular-nums; }
+.controls button, .controls select { padding: .4rem; }
+.controls label { display: flex; align-items: center; }
+.controls input { cursor: pointer; padding: 0; accent-color: #a8daff; }
+.timeline { position: relative; flex: 1 0 9rem; }
+#seek { width: 100%; margin: 0; }
+#buffered { position: absolute; top: 100%; width: 100%; }
+#buffered span { position: absolute; height: 3px; background: #a8daff; }
+#volume { width: 5rem; }
+.room-layout.chat-closed { grid-template-columns: minmax(0, 1fr); }
+.chat-closed .sidebar { display: none; }
+.room-layout:is(:fullscreen, :-webkit-full-screen) { background: black; display: block; }
+.room-layout:is(:fullscreen, :-webkit-full-screen) :is(.movie-column, .player, video) { height: 100%; max-height: 100%; }
+.room-layout:is(:fullscreen, :-webkit-full-screen) video { object-fit: contain; }
+.room-layout:is(:fullscreen, :-webkit-full-screen) .controls { position: absolute; inset: auto 0 0; }
+.room-layout:is(:fullscreen, :-webkit-full-screen) .sidebar { position: absolute; inset: 1rem 1rem 7rem auto; width: min(320px, 75vw); background: #141217dd; overflow: auto; backdrop-filter: blur(12px); }
+.room-layout:is(:fullscreen, :-webkit-full-screen) #buffering { position: absolute; top: 1rem; left: 1rem; z-index: 2; background: #141217; padding: .5rem; }
+.room-layout:is(:fullscreen, :-webkit-full-screen) #bandwidth { display: none; }
+.room-layout:is(:fullscreen, :-webkit-full-screen) .diagnostics { left: 1rem; right: auto; top: 5rem; }
+.idle { cursor: none; }
+.idle .controls:not(:focus-visible):not(:has(:focus-visible)) { opacity: 0; pointer-events: none; }
+#chat-toast { position: absolute; bottom: 7rem; left: 1rem; padding: .7rem; max-width: 65%; overflow-wrap: anywhere; background: #141217ee; }
+
 @media (max-width: 799px) {
   main { padding: 1rem; }
   .room-layout { grid-template-columns: minmax(0, 1fr); }
