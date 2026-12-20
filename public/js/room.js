@@ -1,4 +1,4 @@
-import { events, isRoomId } from '/shared/protocol.js';
+import { canControl, events, isRoomId } from '/shared/protocol.js';
 import { postJson, request, roomForm, showMessage } from './api.js';
 import { createChat } from './chat.js';
 import { createClock } from './clock.js';
@@ -31,6 +31,46 @@ let currentSubtitles = [];
 let lastFile;
 let uploading = false;
 let diagnostics = debug;
+let viewerId;
+let settings = { controls: 'everyone', hostId: null };
+
+function permissions() {
+  const locked = !canControl(settings, viewerId);
+  node('lock-label').hidden = !viewerId || viewerId !== settings.hostId;
+  node('host-lock').checked = settings.controls === 'host';
+  node('locked').hidden = !locked;
+  node('upload-movie').disabled = locked || uploading;
+  for (const button of [node('set-local'), node('retry-upload'), node('remove-movie'), audioForm.querySelector('button')]) {
+    button.disabled = locked;
+  }
+  video.controls = !locked;
+}
+
+node('host-lock').addEventListener('change', async event => {
+  const controls = event.target.checked ? 'host' : 'everyone';
+  event.target.disabled = true;
+  try {
+    settings = await request(`${api}/settings`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ controls }),
+    });
+  } catch (error) {
+    alert(error.message);
+  } finally {
+    event.target.disabled = false;
+    permissions();
+  }
+});
+
+function confirmChange(action, remove = false) {
+  if (!movie) return action();
+  const dialog = node('confirm-change');
+  dialog.returnValue = '';
+  node('confirm-title').textContent = remove ? 'Remove the movie and subtitles for everyone?' : 'Replace the movie for everyone?';
+  dialog.addEventListener('close', () => {
+    if (dialog.returnValue === 'confirm' && canControl(settings, viewerId)) action();
+  }, { once: true });
+  dialog.showModal();
+}
 
 if (debug) window.__wt = { drift: [], authState: null, rttMs: 0 };
 
@@ -46,6 +86,12 @@ function updateMembers(nextMembers) {
     const loading = member.buffering ? ' · loading' : '';
     const missing = movie?.kind === 'local' && !member.hasFile ? ' · no file' : '';
     item.textContent = `${member.name}${loading}${missing} · ${member.rttMs} ms`;
+    if (member.memberId === settings.hostId) {
+      const badge = document.createElement('span');
+      badge.className = 'chip';
+      badge.textContent = 'Host';
+      item.append(' ', badge);
+    }
     return item;
   }));
   updateHold();
@@ -141,7 +187,7 @@ async function enter() {
     socket, clock, video, gate: node('join-gate'), join: node('join-movie'), onError: alert, onSample: sample,
   });
   local = createLocalCopy({
-    socket, currentMovie: () => movie, onError: alert,
+    socket, currentMovie: () => movie, onError: alert, confirmChange,
     onSource() {
       showMovie(movie, currentSubtitles);
       if (currentPlayback) player.init(currentPlayback);
@@ -165,7 +211,13 @@ async function enter() {
     alert('This room was opened in another tab.');
   });
   socket.on(events.roomDeleted, () => location.assign('/'));
+  socket.on(events.roomSettings, next => {
+    settings = next;
+    permissions();
+    updateMembers(members);
+  });
   socket.on(events.roomInit, data => {
+    viewerId = data.you.memberId;
     clock.seed(data.serverNow);
     chat.history(data.chat);
     currentPlayback = data.playback;
@@ -212,11 +264,11 @@ async function startUpload(file) {
     node('retry-upload').hidden = false;
   } finally {
     uploading = false;
-    node('upload-movie').disabled = false;
+    permissions();
   }
 }
 
-node('upload-movie').addEventListener('click', () => movieInput.click());
+node('upload-movie').addEventListener('click', () => confirmChange(() => movieInput.click()));
 movieInput.addEventListener('change', () => {
   startUpload(movieInput.files[0]);
   movieInput.value = '';
@@ -225,14 +277,13 @@ node('retry-upload').addEventListener('click', () => {
   if (lastFile) startUpload(lastFile);
   else movieInput.click();
 });
-node('remove-movie').addEventListener('click', async () => {
-  if (!window.confirm('Remove the movie and its subtitles from this room?')) return;
+node('remove-movie').addEventListener('click', () => confirmChange(async () => {
   try {
     await request(`${api}/movie`, { method: 'DELETE' });
   } catch (error) {
     alert(error.message);
   }
-});
+}, true));
 audioForm.addEventListener('submit', async event => {
   event.preventDefault();
   const button = audioForm.querySelector('button');
@@ -243,7 +294,7 @@ audioForm.addEventListener('submit', async event => {
   } catch (error) {
     alert(error.message);
   } finally {
-    button.disabled = false;
+    permissions();
   }
 });
 node('add-subtitles').addEventListener('click', () => { subtitleForm.hidden = !subtitleForm.hidden; });

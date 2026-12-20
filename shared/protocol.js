@@ -7,6 +7,7 @@ export const events = Object.freeze({
   movieSetLocal: 'movie:setLocal',
   chatSend: 'chat:send',
   roomInit: 'room:init',
+  roomSettings: 'room:settings',
   playerState: 'player:state',
   memberUpdate: 'member:update',
   movieStatus: 'movie:status',
@@ -16,6 +17,14 @@ export const events = Object.freeze({
 });
 
 export const movieStatuses = Object.freeze(['uploading', 'awaiting_choice', 'processing', 'ready', 'failed']);
+
+export function canControl(room, memberId) {
+  return !room.hostId || room.controls === 'everyone' || room.hostId === memberId;
+}
+
+export function validControls(body) {
+  return hasFields(body, ['controls']) && ['host', 'everyone'].includes(body.controls);
+}
 export const conversionCommand = 'ffmpeg -i INPUT -c:v libx264 -crf 18 -preset slow -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart OUTPUT.mp4';
 const roomPattern = new RegExp(`^[${ROOM_ALPHABET}]{8}$`);
 

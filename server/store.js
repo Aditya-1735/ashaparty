@@ -62,6 +62,8 @@ export async function openStore(dataDir) {
       throw error;
     }
     if (room.id !== entry.name) throw new Error('Room record does not match its directory');
+    room.hostId ??= null;
+    room.controls = room.hostId && room.controls === 'host' ? 'host' : 'everyone';
     room.playback = pausedPlayback(Date.now(), room.playback.version, room.playback.position);
     rooms.set(room.id, room);
     history.set(room.id, await loadChat(join(roomDir(room), 'chat.jsonl')));
@@ -146,7 +148,7 @@ export async function openStore(dataDir) {
       }
       const now = Date.now();
       const room = {
-        id, passwordHash, createdAt: now, lastActiveAt: now,
+        id, passwordHash, createdAt: now, lastActiveAt: now, hostId: null, controls: 'everyone',
         movie: null, subtitles: [], playback: pausedPlayback(now),
       };
       await save(room);

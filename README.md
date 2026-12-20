@@ -88,7 +88,7 @@ Before accepting a VPS deployment, upload a movie of at least 2 GB from the host
 
 ## Known limits
 
-- One movie per room. Any joined viewer can control playback or replace or remove the movie.
+- One movie per room. The creator can restrict playback and movie changes to their original browser session. Older rooms keep shared controls. Losing the host cookie in a locked room requires creating another room.
 - Supported uploads are MP4, MOV, MKV, WebM, and AVI with compatible H.264 video. The server copies the video and converts the selected audio to AAC when needed. For unsupported video it provides a local conversion command.
 - Local-copy mode requires selecting a file after each page reload. Size and duration help identify a mismatch. Each viewer needs a copy their browser can play.
 - Native fullscreen leaves chat on the room page. Phones are outside the automated browser suite.

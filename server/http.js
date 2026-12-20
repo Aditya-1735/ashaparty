@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { basename, dirname, join } from 'node:path';
 import express from 'express';
 import helmet from 'helmet';
-import { displayName, hasFields, isRoomId } from '../shared/protocol.js';
+import { canControl, displayName, hasFields, isRoomId, validControls } from '../shared/protocol.js';
 import { checkPassword, hashPassword, roomRateLimiters } from './auth.js';
 
 const publicDir = fileURLToPath(new URL('../public/', import.meta.url));
@@ -82,6 +82,10 @@ export function createApp(config, store, auth, uploads, media) {
     if (!member) throw new HttpError(401, 'unauthorized', 'Join the room to continue.');
     res.locals.member = member;
     res.locals.room = lookup(req.params.id);
+    if (req.method !== 'GET' && req.method !== 'HEAD' && !req.route.path.endsWith('/subtitles')
+      && !canControl(res.locals.room, member.memberId)) {
+      throw new HttpError(403, 'host_only', 'Only the host can change the movie.');
+    }
     next();
   }
 
@@ -104,6 +108,8 @@ export function createApp(config, store, auth, uploads, media) {
     const { name, password } = credentials(req.body);
     const room = await store.create(await hashPassword(password));
     const { memberId, cookie } = auth.issue(room.id, name);
+    room.hostId = memberId;
+    await store.save(room);
     res.set('Set-Cookie', cookie).status(201).json({ roomId: room.id, memberId });
   });
   api.post('/rooms/:id/join', requireId, limit.join, json, async (req, res) => {
@@ -120,6 +126,24 @@ export function createApp(config, store, auth, uploads, media) {
     validateQuery(req);
     const { id, movie, subtitles } = res.locals.room;
     res.json({ id, movie, subtitles, limits });
+  });
+  api.patch('/rooms/:id/settings', requireId, requireMember, json, async (req, res) => {
+    validateQuery(req);
+    const { room, member } = res.locals;
+    if (room.hostId !== member.memberId) throw new HttpError(403, 'host_only', 'Only the host can change settings.');
+    if (!validControls(req.body)) throw new HttpError(400, 'invalid_controls', 'Choose host or everyone.');
+    await uploads.exclusive(room, async () => {
+      const previous = room.controls;
+      room.controls = req.body.controls;
+      try {
+        await store.save(room);
+      } catch (error) {
+        room.controls = previous;
+        throw error;
+      }
+      store.events.emit('settings', room);
+      res.json({ controls: room.controls, hostId: room.hostId });
+    });
   });
   api.post('/rooms/:id/upload', requireId, requireMember, json, async (req, res) => {
     validateQuery(req);

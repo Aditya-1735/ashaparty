@@ -22,7 +22,7 @@ function durationOf(url) {
   });
 }
 
-export function createLocalCopy({ socket, currentMovie, onSource, onError }) {
+export function createLocalCopy({ socket, currentMovie, onSource, onError, confirmChange }) {
   const input = document.getElementById('local-file');
   const set = document.getElementById('set-local');
   const load = document.getElementById('load-local');
@@ -76,7 +76,7 @@ export function createLocalCopy({ socket, currentMovie, onSource, onError }) {
     onSource();
   }
 
-  set.addEventListener('click', () => choose(true));
+  set.addEventListener('click', () => confirmChange(() => choose(true)));
   load.addEventListener('click', () => choose(false));
   input.addEventListener('change', async () => {
     const file = input.files[0];

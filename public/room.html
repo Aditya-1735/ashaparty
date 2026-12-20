@@ -25,6 +25,8 @@
     </form>
     <section id="room" hidden>
       <div class="actions">
+        <label id="lock-label" hidden><input id="host-lock" type="checkbox">Host controls only</label>
+        <span id="locked" hidden>Host controls only</span>
         <button id="copy-invite" type="button">Copy invite link</button>
         <button id="upload-movie" type="button">Upload movie</button>
         <button id="set-local" type="button">Use my own file</button>
@@ -36,6 +38,13 @@
       <p id="invite-result" role="status" hidden></p>
       <input id="invite-link" aria-label="Invite link" readonly hidden>
       <p id="action-error" class="error" role="alert" hidden></p>
+      <dialog id="confirm-change" aria-labelledby="confirm-title">
+        <form method="dialog">
+          <h2 id="confirm-title"></h2>
+          <button value="cancel" autofocus>Cancel</button>
+          <button value="confirm">Continue</button>
+        </form>
+      </dialog>
       <form id="subtitle-form" hidden>
         <label>Subtitle file <input name="file" type="file" accept=".vtt,.srt" required></label>
         <label>Label <input name="label" maxlength="80" required></label>

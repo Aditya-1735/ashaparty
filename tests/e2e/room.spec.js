@@ -312,6 +312,24 @@ test('a different size warns before loading a mismatched local copy', async ({ b
   expect(await video(b).evaluate(element => element.currentSrc)).toMatch(/^blob:/);
 });
 
+test('host lock updates guests live and Cancel preserves the movie', async ({ browser }) => {
+  const { a, b } = await browserRoom(browser);
+  await ready(a);
+  const source = await video(a).getAttribute('src');
+  for (const button of ['remove-movie', 'set-local', 'upload-movie']) {
+    await a.locator('#' + button).click();
+    const dialog = a.getByRole('dialog');
+    await expect(dialog).toContainText('everyone');
+    await dialog.getByText('Cancel').click();
+    await expect(video(a)).toHaveAttribute('src', source);
+  }
+  await a.locator('#host-lock').check();
+  await expect(b.locator('#remove-movie')).toBeDisabled();
+  await expect(b.locator('#host-lock')).toBeHidden();
+  await a.locator('#host-lock').uncheck();
+  await expect(b.locator('#remove-movie')).toBeEnabled();
+});
+
 test('invite fallback selects the read-only room link', async ({ browser }) => {
   const { a, roomId } = await browserRoom(browser, { blank: true, late: true });
   await a.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));

@@ -1,5 +1,5 @@
 import { Server } from 'socket.io';
-import { chatText, clockPing, events, hasFields, isRoomId, localMovie, memberFile, playerBuffering, playerCommand } from '../shared/protocol.js';
+import { canControl, chatText, clockPing, events, hasFields, isRoomId, localMovie, memberFile, playerBuffering, playerCommand } from '../shared/protocol.js';
 import { createRoomState } from './roomState.js';
 
 function sameOrigin(request, accept) {
@@ -67,6 +67,8 @@ export function attachRealtime(server, config, store, auth, media) {
   const list = room => [...membersFor(room).values()].map(({ socketId: _socket, ...member }) => member);
   const broadcast = (room, event, payload) => io.to(room.id).emit(event, payload);
   const presence = room => broadcast(room, events.memberUpdate, { members: list(room) });
+  const settings = ({ controls, hostId }) => ({ controls, hostId });
+  store.events.on('settings', room => broadcast(room, events.roomSettings, settings(room)));
   const playback = createRoomState(store, config, membersFor, (room, state) => broadcast(room, events.playerState, state));
   let stopping = false;
 
@@ -154,6 +156,7 @@ export function attachRealtime(server, config, store, auth, media) {
       members: list(room), movie: room.movie, subtitles: room.subtitles,
       playback: room.playback, serverNow: Date.now(), chat: store.chat(room),
     });
+    socket.emit(events.roomSettings, settings(room));
     presence(room);
     if (!prior) system(store, room, `${member.name} joined`);
     playback.recheck(room);
@@ -174,6 +177,7 @@ export function attachRealtime(server, config, store, auth, media) {
       return { ok: true, t0, serverNow: Date.now() };
     });
     bind(socket, events.playerCommand, playerCommand, command => {
+      if (!canControl(room, member.memberId)) return { ok: false, error: 'host_only' };
       if (!allowCommand()) return { ok: false, error: 'rate_limited' };
       return playback.command(room, member, command);
     });
@@ -184,6 +188,7 @@ export function attachRealtime(server, config, store, auth, media) {
       return response;
     });
     bind(socket, events.movieSetLocal, localMovie, async movie => {
+      if (!canControl(room, member.memberId)) return { ok: false, error: 'host_only' };
       try {
         await media.setLocal(room, movie);
         return { ok: true };
